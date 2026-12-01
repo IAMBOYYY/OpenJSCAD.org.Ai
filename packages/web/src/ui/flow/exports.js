@@ -3,6 +3,7 @@ const most = require('most')
 const { withLatestFrom } = require('../../most-utils')
 
 const { exportFilePathFromFormatAndDesign } = require('../../core/io/exportUtils')
+const commands = require('../../utils/commands')
 
 const reducers = {
   initialize: (state) => {
@@ -37,11 +38,34 @@ const actions = ({ sources }) => {
     .map((payload) => Object.assign({}, { type: 'changeExportFormat', sink: 'state' }, { state: payload }))
     .multicast()
 
-  const exportSolids = (solids, format, exportFilePath) => {
+  // the export format can also be changed with a command (from the export sheet)
+  const setExportFormat$ = commands.stream
+    .filter((command) => command.type === 'setExportFormat')
+    .map((command) => command.data)
+    .thru(withLatestFrom(reducers.setExportFormat, sources.state))
+    .map((payload) => Object.assign({}, { type: 'changeExportFormat', sink: 'state' }, { state: payload }))
+    .multicast()
+
+  const exportSolids = (solids, format, exportFilePath, share) => {
     const { solidsAsBlob } = require('@jscad/io')
-    const { saveAs } = require('file-saver')
     const blob = solidsAsBlob(solids, { format })
+
+    if (share && typeof navigator !== 'undefined' && navigator.share) {
+      try {
+        const name = exportFilePath ? exportFilePath.split('/').pop() : `design.${format}`
+        const file = new File([blob], name, { type: blob.type })
+        if (!navigator.canShare || navigator.canShare({ files: [file] })) {
+          navigator.share({ files: [file], title: name })
+          return blob
+        }
+      } catch (e) {
+        // the share was refused or is not supported : fall back to a download
+      }
+    }
+
+    const { saveAs } = require('file-saver')
     saveAs(blob, exportFilePath)
+    return blob
   }
 
   /*
@@ -63,30 +87,36 @@ const actions = ({ sources }) => {
    * Export the design. The geometry is always re-evaluated at quality 1.0,
    * the preview quality is restored afterwards.
    */
-  const exportAtQuality = async () => {
+  const exportAtQuality = async (options) => {
+    const opts = options || {}
     const state = latestState
-    if (!state || !state.io || !state.io.exportFormat) return
-    const { exportFormat, exportFilePath } = state.io
+    if (!state || !state.io) return
+    const format = opts.format || state.io.exportFormat
+    if (!format) return
+    const exportFilePath = opts.exportFilePath || exportFilePathFromFormatAndDesign(state.design, format).exportFilePath
     const { quality, qualityPreset, solids } = state.design
-    const commands = require('../../utils/commands')
 
     if (quality === 1) {
-      exportSolids(solids, exportFormat, exportFilePath)
+      exportSolids(solids, format, exportFilePath, opts.share)
       return
     }
 
     commands.send({ type: 'setQuality', data: 1 })
     const newSolids = await waitForSolids(solids, 60000)
-    exportSolids(newSolids, exportFormat, exportFilePath)
+    exportSolids(newSolids, format, exportFilePath, opts.share)
     commands.send({ type: 'setQuality', data: qualityPreset || quality })
   }
 
-  const requestExport$ = sources.dom.select('#exportBtn').events('click')
-    .tap(() => {
-      exportAtQuality()
+  const requestExport$ = most.mergeArray([
+    sources.dom.select('#exportBtn').events('click'),
+    commands.stream.filter((command) => command.type === 'export')
+  ])
+    .tap((event) => {
+      const data = event && event.data ? event.data : {}
+      exportAtQuality(data)
     })
 
-  return { initializeExports$, requestExport$, changeExportFormat$ }
+  return { initializeExports$, requestExport$, changeExportFormat$, setExportFormat$ }
 }
 
 module.exports = actions

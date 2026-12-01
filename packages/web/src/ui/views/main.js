@@ -17,6 +17,7 @@ const dom = (state, i18n, paramsCallbacktoStream, editorCallbackToStream) => {
   const bottomBar = require('./bottomBar')(state, i18n)
   const morePanel = require('./morePanel')(state, i18n)
   const hud = require('./hud')(state)
+  const errorPanel = require('./errorPanel')(state, i18n)
 
   const viewer = require('./viewer')(state, i18n)
   const viewerControls = require('./viewerControls')(state, i18n)
@@ -49,6 +50,7 @@ const dom = (state, i18n, paramsCallbacktoStream, editorCallbackToStream) => {
     <!--Viewer-->
     ${viewer}
     ${hud}
+    ${errorPanel}
 
     <!-- cancel the render, while busy -->
     <button id='cancelRenderBtn' class='cancelRender' style='visibility:${busy ? 'visible' : 'hidden'}' aria-label='cancel render'>

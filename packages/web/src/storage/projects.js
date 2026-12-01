@@ -206,6 +206,31 @@ const restoreVersion = async (id, versionId) => {
   return saveProject(Object.assign({}, project, { code: version.code }))
 }
 
+/* --- parameter presets --- */
+
+/*
+ * The named sets of parameter values of a project.
+ */
+const getPresets = async (id) => {
+  const project = await getProject(id)
+  return (project && project.presets) || []
+}
+
+const savePreset = async (id, name, values) => {
+  const project = await getProject(id)
+  if (!project) return undefined
+  const presets = (project.presets || []).filter((preset) => preset.name !== name)
+  presets.push({ name, values: values || {}, createdAt: new Date().toISOString() })
+  return saveProject(Object.assign({}, project, { presets }))
+}
+
+const deletePreset = async (id, name) => {
+  const project = await getProject(id)
+  if (!project) return undefined
+  const presets = (project.presets || []).filter((preset) => preset.name !== name)
+  return saveProject(Object.assign({}, project, { presets }))
+}
+
 /* --- current project --- */
 
 const getCurrentId = () => currentId
@@ -283,6 +308,9 @@ module.exports = {
   pushVersion,
   getVersions,
   restoreVersion,
+  getPresets,
+  savePreset,
+  deletePreset,
   getCurrentId,
   setCurrentId,
   getCurrentProject,

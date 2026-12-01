@@ -78,4 +78,20 @@ const compressImage = async (file, options) => {
   }
 }
 
-module.exports = { targetSize, estimateTokens, compressImage, MAX_SIZE, QUALITY }
+/*
+ * Build an image object from a data url (a screenshot of the viewer).
+ */
+const fromDataUrl = (dataUrl) => {
+  const source = String(dataUrl || '')
+  const mime = (source.split(',')[0].match(/:(.*?);/) || [])[1] || 'image/png'
+  const base64 = source.indexOf(',') > -1 ? source.split(',')[1] : ''
+  return {
+    dataUrl: source,
+    base64,
+    mimeType: mime,
+    width: 0,
+    height: 0
+  }
+}
+
+module.exports = { targetSize, estimateTokens, compressImage, fromDataUrl, MAX_SIZE, QUALITY }

@@ -46,7 +46,15 @@ Ambiguities resolved by taking the simplest workable option.
 
 ## Phase 6
 - Image downscaling math lives in `src/ai/image.js` as a pure function (dimensions + quality), the canvas work is in the DOM layer.
-- PWA service worker caches the app shell only; API requests are never cached.
+- PWA service worker caches the app shell only; API requests are never cached. The manifest and the service worker live in `packages/web/` (the static root) and are copied to the output folder by the Vercel build.
+- The icons are an SVG (`imgs/icon.svg`) plus the existing PNG favicon: no binary asset had to be generated.
+- The screenshot is read from the WebGL canvas (`preserveDrawingBuffer` was already enabled in the viewer), so no change of the renderer was needed.
+- The export sheet drives the existing export flow with two commands (`setExportFormat`, `export`); the share button uses the Web Share API when it is available and falls back to a download.
+- The parameter presets are stored inside the project record (`presets[]`), like the versions.
+- The prompt library stores the user prompts in `localStorage`; the built-in prompts are the Appendix B template and the usual requests (drone, photo, faster, parameters, review).
+- The snippets are inserted at the cursor through a new `editorApi.insertAtCursor()`.
+- The error panel is a regular view (inside the morphed tree) so it follows the state; the "Ask AI to fix" button runs the `/fix` command of the chat.
+- The dark theme is the default on a small screen when the system asks for it; the theme saved by the user always wins.
 
 ## Phase 7
 - `build:vercel` runs the monorepo postinstall (examples + starter), builds `packages/web`, then copies the static output into `packages/web/public`.

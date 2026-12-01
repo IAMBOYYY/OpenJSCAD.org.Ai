@@ -9,6 +9,12 @@
 
     <link rel="stylesheet" type="text/css" href="./css/demo.css">
     <link rel="shortcut icon" href="imgs/favicon.png" type="image/x-png">
+    <link rel="apple-touch-icon" href="imgs/icon.svg">
+    <link rel="manifest" href="manifest.webmanifest">
+    <meta name="theme-color" content="#1976d2">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-title" content="JSCAD">
     <style>
         body{
           height: 100%;
@@ -36,6 +42,14 @@
     <script language="javascript">
       const el1 = document.getElementById('jscad')
       const jscadInst1 = jscadWeb(el1, {name: 'jscad1'})
+    </script>
+    <script language="javascript">
+      // the service worker : the application works offline
+      if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+        window.addEventListener('load', () => {
+          navigator.serviceWorker.register('./sw.js').catch(() => undefined)
+        })
+      }
     </script>
     <script language="javascript">
       window.addEventListener('beforeunload', (event) => {

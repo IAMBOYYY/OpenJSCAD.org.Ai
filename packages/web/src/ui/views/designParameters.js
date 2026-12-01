@@ -18,6 +18,7 @@ const designParameters = (state, paramsCallbacktoStream, i18n) => {
     <span id='paramsControls'>
       <button id='updateDesignFromParams'>${i18n`update`}</button>
       <button id='resetDesignToParameterDefaults'>${i18n`reset`}</button>
+      <button id='openParamPresetsBtn'>${i18n`presets`}</button>
       <label for='instantUpdate'>${i18n`instant update`}</label>
       <input type='checkbox' checked='${state.design.instantUpdate}' id='instantUpdate'/>
     </span>

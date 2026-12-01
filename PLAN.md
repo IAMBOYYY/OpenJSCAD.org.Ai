@@ -79,10 +79,14 @@ Risks: dry-run needs a second worker instance; keep timeout 8 s and `_quality` 0
 
 ## Phase 6 — Extra features
 Files:
-- `packages/web/src/ui/views/screenshot.js`, `measure.js`, `exportSheet.js`, `promptLibrary.js`, `snippets.js`, `paramPresets.js`, `errorPanel.js` (new).
+- `packages/web/src/ui/views/screenshot.js`, `exportSheet.js`, `promptLibrary.js`, `snippets.js`, `paramPresets.js`, `errorPanel.js` (new).
+- `packages/web/src/ui/snippets.js` (new, pure) — the code snippets.
 - `packages/web/src/ai/image.js` (new, pure) — client-side image downscale (max 1280 px, JPEG 0.8).
-- `packages/web/public/manifest.webmanifest`, `packages/web/public/sw.js` (new) — PWA.
+- `packages/web/manifest.webmanifest`, `packages/web/sw.js`, `packages/web/imgs/icon.svg` (new) — PWA.
 - `packages/web/src/ui/flow/themes.js` — dark default on mobile via `prefers-color-scheme`.
+- `packages/web/src/ui/flow/exports.js` — export commands (format + export + share).
+- `packages/web/src/storage/projects.js` — the parameter presets.
+Done: screenshot (PNG) + send to AI, export sheet with the share API, prompt library (built-in + saved), snippets drawer, parameter presets, PWA (manifest, service worker, icons), error panel with "Ask AI to fix", dark theme by default on mobile.
 Risks: service worker must not cache API calls.
 
 ## Phase 7 — Vercel deployment

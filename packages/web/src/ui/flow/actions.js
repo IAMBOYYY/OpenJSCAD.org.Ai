@@ -99,6 +99,43 @@ const actions = ({ sources }) => {
       openProjectManager()
     })
 
+  // the export sheet
+  const openExportSheet$ = sources.dom.select('#openExportSheetBtn').events('click')
+    .tap(() => {
+      const { openExportSheet } = require('../views/exportSheet')
+      openExportSheet()
+    })
+
+  // a screenshot of the viewer
+  const screenshot$ = sources.dom.select('#screenshotBtn').events('click')
+    .tap(() => {
+      const { downloadScreenshot } = require('../views/screenshot')
+      downloadScreenshot()
+    })
+
+  // a screenshot of the viewer, sent to the AI
+  const screenshotToAi$ = sources.dom.select('#screenshotToAiBtn').events('click')
+    .tap(() => {
+      const { sendScreenshotToAI } = require('../views/screenshot')
+      sendScreenshotToAI()
+    })
+
+  // ask the AI to fix the last error
+  const askAiToFix$ = sources.dom.select('#askAiToFixBtn').events('click')
+    .tap(() => {
+      const commands = require('../../utils/commands')
+      commands.send({ type: 'panel', data: 'ai' })
+      const chat = require('../views/chat')
+      chat.askAiToFix()
+    })
+
+  // the parameter presets
+  const openParamPresets$ = sources.dom.select('#openParamPresetsBtn').events('click')
+    .tap(() => {
+      const { openParamPresets } = require('../views/paramPresets')
+      openParamPresets()
+    })
+
   // keep a draft of the work, in case of a crash
   projectActions.startDraftAutosave(() => latestState)
 
@@ -143,7 +180,12 @@ const actions = ({ sources }) => {
   return {
     renderRequested$,
     saveRequested$,
-    openProjects$
+    openProjects$,
+    openExportSheet$,
+    screenshot$,
+    screenshotToAi$,
+    askAiToFix$,
+    openParamPresets$
   }
 }
 

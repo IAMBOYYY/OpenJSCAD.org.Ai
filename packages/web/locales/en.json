@@ -32,6 +32,11 @@
   "auto zoom": "Enable Auto-zoom",
   "export":"Export",
   "load project":"Load a JSCAD project",
+  "screenshot":"Screenshot",
+  "presets":"Presets",
+  "error":"Error",
+  "ask AI to fix":"Ask AI to fix",
+  "details":"Details",
 
   "AMF (experimental)":"AMF",
   "DXF (ASCII)":"DXF (ascii)",

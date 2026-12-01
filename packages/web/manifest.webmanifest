@@ -1,0 +1,25 @@
+{
+  "name": "JSCAD Studio",
+  "short_name": "JSCAD",
+  "description": "Parametric CAD studio with AI, in the browser.",
+  "start_url": "./demo.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#fbfbfb",
+  "theme_color": "#1976d2",
+  "icons": [
+    {
+      "src": "./imgs/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "./imgs/favicon.png",
+      "sizes": "121x128",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

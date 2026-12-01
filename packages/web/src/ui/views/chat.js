@@ -38,6 +38,7 @@ const view = html`
   <div class='chatHeader'>
     <span class='chatTitle'>AI design assistant</span>
     <span class='chatTokens' id='chatSessionTokens'></span>
+    <button type='button' id='chatPromptsBtn' class='chatSmallButton'>Prompts</button>
     <button type='button' id='chatClearBtn' class='chatSmallButton'>Clear</button>
   </div>
   <div class='chatMessages'></div>
@@ -424,6 +425,11 @@ const renderAttachments = () => {
 
 view.querySelector('#chatSendBtn').onclick = () => send()
 
+view.querySelector('#chatPromptsBtn').onclick = () => {
+  const { openPromptLibrary } = require('./promptLibrary')
+  openPromptLibrary({ onInsert: (text) => setInput(text) })
+}
+
 view.querySelector('#chatClearBtn').onclick = () => {
   chatModule.clearHistory(context.getProjectId())
   renderHistory()
@@ -467,4 +473,28 @@ const render = () => {
   renderAttachments()
 }
 
-module.exports = { view, render, send, context }
+/*
+ * Ask the AI to fix the last error.
+ */
+const askAiToFix = async () => {
+  await chatModule.executeCommand('fix', '', context)
+}
+
+/*
+ * Put a text in the input, without sending it.
+ */
+const setInput = (text) => {
+  input.value = text === undefined ? '' : String(text)
+  input.focus()
+  renderChips()
+}
+
+/*
+ * Attach an image to the next request (a screenshot of the viewer).
+ */
+const addImage = (image) => {
+  images.push(image)
+  renderAttachments()
+}
+
+module.exports = { view, render, send, context, addImage, setInput, askAiToFix }

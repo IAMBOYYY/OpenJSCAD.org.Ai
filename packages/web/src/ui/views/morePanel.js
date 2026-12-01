@@ -54,6 +54,13 @@ const morePanel = (state, i18n) => {
         <select id='exportFormats'>${formatsList}</select>
         <input type='button' value="${i18n`export`}" id="exportBtn"/>
       </span>
+      <button id='openExportSheetBtn' type='button'>${i18n`export`}...</button>
+    </fieldset>
+
+    <fieldset>
+      <legend><h3>${i18n`screenshot`}</h3></legend>
+      <button id='screenshotBtn' type='button'>${i18n`screenshot`}</button>
+      <button id='screenshotToAiBtn' type='button'>${i18n`screenshot`} &rarr; AI</button>
     </fieldset>
 
     <fieldset>

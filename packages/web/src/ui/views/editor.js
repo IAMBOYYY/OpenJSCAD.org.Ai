@@ -58,6 +58,16 @@ const createWrapper = (state, callbackToStream) => {
     wrapper.onkeydown = (e) => e.stopPropagation()
     wrapper.onkeyup = (e) => e.stopPropagation()
 
+    // a small toolbar, with the snippets
+    const toolbar = html`<div class='editorToolbar'>
+      <button type='button' id='openSnippetsBtn' class='editorToolbarButton'>Snippets</button>
+    </div>`
+    wrapper.insertBefore(toolbar, wrapper.firstChild)
+    toolbar.querySelector('#openSnippetsBtn').onclick = () => {
+      const { openSnippetsDrawer } = require('./snippets')
+      openSnippetsDrawer()
+    }
+
     // and add the editor
     editor = CodeMirror.fromTextArea(wrapper.firstChild, editorOptions)
 
@@ -122,6 +132,17 @@ const editorApi = {
   },
 
   getSelection: () => (editor ? editor.getSelection() : ''),
+
+  // insert some code at the cursor (or in place of the selection)
+  insertAtCursor: (text) => {
+    if (!editor) return false
+    const cursor = editor.getCursor()
+    editor.replaceSelection(text === undefined || text === null ? '' : String(text))
+    editor.setCursor(cursor.line, cursor.ch + String(text).length)
+    editor.refresh()
+    notifyChange(editor.getValue())
+    return true
+  },
 
   // evaluate the current editor code only. NO save.
   render: () => {

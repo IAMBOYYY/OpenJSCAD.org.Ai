@@ -4,6 +4,21 @@ const { holdUntil, withLatestFrom } = require('../../most-utils')
 
 const { merge } = require('../../utils/utils')
 
+/*
+ * The default theme : dark on a small screen, when the system asks for it.
+ */
+const defaultTheme = () => {
+  try {
+    if (typeof window === 'undefined') return 'light'
+    const prefersDark = !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches)
+    const mobile = window.innerWidth < 900
+    if (prefersDark && mobile) return 'dark'
+  } catch (e) {
+    return 'light'
+  }
+  return 'light'
+}
+
 const reducers = {
   initialize: (state) => {
     const themes = {
@@ -34,7 +49,7 @@ const actions = ({ sources }) => {
       .filter((reply) => reply.key === 'themes' && reply.type === 'read' && reply.data && reply.data.active)
       .map((reply) => reply.data.active)
   ])
-    .startWith('light')
+    .startWith(defaultTheme())
     .thru(withLatestFrom(reducers.setTheme, sources.state))
     // .thru(holdUntil(initialize$))
     .map((payload) => Object.assign({}, { type: 'setTheme', sink: 'state' }, { state: payload }))
