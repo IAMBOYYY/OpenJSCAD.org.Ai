@@ -8,6 +8,7 @@
     "docs": "jsdoc --configure jsdoc.json",
     "coverage": "lerna run --concurrency 1 --stream coverage",
     "postinstall": "lerna run postinstall",
+    "build:vercel": "node packages/web/scripts/build-vercel.js",
     "test": "lerna run --stream test",
     "test:tsd": "lerna run test:tsd",
     "lint": "standardx 'packages/**/*.js'",
@@ -34,6 +35,9 @@
     }
   ],
   "license": "MIT",
+  "engines": {
+    "node": "18.x"
+  },
   "dependencies": {},
   "workspaces": [
     "packages/cli",

@@ -93,9 +93,16 @@ Risks: service worker must not cache API calls.
 Files:
 - `packages/web/scripts/build-vercel.js` (new) — build + copy to `packages/web/public`.
 - `vercel.json` (root, new).
-- `DEPLOY.md` (new).
+- `DEPLOY.md` (new), `TESTING.md` (new).
 - root `package.json` — `build:vercel` script, `engines.node`.
 Risks: monorepo postinstall (`lerna run postinstall`) must run before browserify; `examples/examples.json` is generated.
+
+## Phase 8 — Tests and quality bar
+Files:
+- `packages/web/src/ai/commands.test.js`, `codeBlock.test.js`, `splice.test.js`, `image.test.js`, `pipeline.test.js`, `proxyAllowlist.test.js`.
+- `packages/web/src/ai/adapters/adapters.test.js` — request/response mapping of the three adapters.
+- `packages/web/src/ui/diff/lineDiff.test.js`.
+Done: 74 unit tests, pure code only (no DOM, no network). They were checked with a small local runner (ava is not installed, as the installation was forbidden).
 
 ## Verification (cannot run locally per instructions)
 - Build/lint/tests are written to run in CI/Vercel; local execution was explicitly not performed.

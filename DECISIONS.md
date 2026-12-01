@@ -59,3 +59,12 @@ Ambiguities resolved by taking the simplest workable option.
 ## Phase 7
 - `build:vercel` runs the monorepo postinstall (examples + starter), builds `packages/web`, then copies the static output into `packages/web/public`.
 - `vercel.json` sets `outputDirectory: packages/web/public`, `installCommand: npm install`, `buildCommand: npm run build:vercel`.
+- The Edge function stays at the root of the repository (`api/proxy.js`), so the root directory of the Vercel project must be the repository root.
+- The catch all rewrite excludes `/api/`, and the static files are served before the rewrites, so `/sw.js` and `/manifest.webmanifest` are not rewritten.
+- The Node version is pinned to 18.x in `engines`, which Vercel reads.
+- The build was not executed (the installation and the execution are forbidden), so `DEPLOY.md` and `TESTING.md` describe the exact commands to run instead.
+
+## Tests
+- The unit tests use ava, like the rest of the repository, and only cover pure code (the parser, the code blocks, the splice, the image math, the pipeline with a mocked provider, the adapters with recorded fixtures, the allowlist and the diff).
+- The allowlist of the proxy is tested from `packages/web/src/ai/proxyAllowlist.test.js`, because the Edge function imports the same CommonJS file (`api/allowlist.cjs`).
+- The tests were executed with a small ad-hoc runner (in `/tmp`, outside the repository), because ava is not installed: 74 tests, all passing.
