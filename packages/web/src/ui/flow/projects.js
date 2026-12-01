@@ -218,6 +218,20 @@ const loadStarter = async () => {
  */
 const initializeProjects = async () => {
   await projects.init()
+
+  // ask the browser to keep the projects, and warn when it refuses
+  try {
+    const persistent = await projects.requestPersistence()
+    if (!persistent) {
+      const already = await projects.isPersistent()
+      if (!already) {
+        showToast('The storage is not persistent: the browser may delete the projects', 'error')
+      }
+    }
+  } catch (e) {
+    // the browser does not support the persistent storage
+  }
+
   const current = await projects.getCurrentProject()
   if (current && current.code) {
     await openProject(current.id)

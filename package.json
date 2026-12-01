@@ -12,6 +12,7 @@
     "test": "lerna run --stream test",
     "test:tsd": "lerna run test:tsd",
     "lint": "standardx 'packages/**/*.js'",
+    "check:secrets": "node scripts/check-no-secrets.js",
     "changed": "lerna changed",
     "graph": "lerna list --graph",
     "list": "lerna ls",

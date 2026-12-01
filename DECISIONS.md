@@ -64,6 +64,11 @@ Ambiguities resolved by taking the simplest workable option.
 - The Node version is pinned to 18.x in `engines`, which Vercel reads.
 - The build was not executed (the installation and the execution are forbidden), so `DEPLOY.md` and `TESTING.md` describe the exact commands to run instead.
 
+## Keys and secrets
+- No API key is committed: the keys of the providers are only stored in the browser (`localStorage` or `sessionStorage`).
+- `npm run check:secrets` (`scripts/check-no-secrets.js`) scans the tracked files for the usual key patterns (OpenAI, Google, Anthropic, xAI, GitHub, Hugging Face, Groq). It is not installed as a git hook, to avoid changing the habits of the repository; run it before pushing a change which touches the AI layer.
+- The proxy forwards the key of the provider without logging it, and never stores a body.
+
 ## Tests
 - The unit tests use ava, like the rest of the repository, and only cover pure code (the parser, the code blocks, the splice, the image math, the pipeline with a mocked provider, the adapters with recorded fixtures, the allowlist and the diff).
 - The allowlist of the proxy is tested from `packages/web/src/ai/proxyAllowlist.test.js`, because the Edge function imports the same CommonJS file (`api/allowlist.cjs`).
