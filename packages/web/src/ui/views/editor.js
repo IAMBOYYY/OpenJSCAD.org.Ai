@@ -10,21 +10,38 @@ const editorOptions = {
   smartIndent: false,
   indentWithTabs: false,
   lineNumbers: true,
-  autofocus: true
+  autofocus: false
 }
 
 let editor
 let wrapper
+let editorCallbackToStream
+let baseline = ''
+let suppressChange = false
+let saveHandler
+let lastSyncedMainPath = ''
+let lastSyncedSource = ''
+
+const changeCallbacks = []
 
 /*
  * Create a file tree from the contents of the editor
  */
-const createFileTree = (editor) => {
-  const source = editor.getValue()
+const createFileTree = (source) => {
   if (source && source.length > 0) {
     return [{ ext: 'js', fullPath: '/changes.js', mimetype: 'javascript', name: 'changes.js', source }]
   }
   return null
+}
+
+const notifyChange = (code) => {
+  changeCallbacks.forEach((callback) => {
+    try {
+      callback(code)
+    } catch (e) {
+      console.warn('editor change callback failed', e)
+    }
+  })
 }
 
 /*
@@ -36,9 +53,6 @@ const createWrapper = (state, callbackToStream) => {
     <section class='popup-menu' id='editor' key='editor' style='visibility:${state.activeTool === 'editor' ? 'visible' : 'hidden'}'>
     <textarea>
     </textarea>
-    <p style='position:absolute;top:0rem;right:1rem;color:gray;user-select:none'>
-      Press 'shift + enter' to render!
-    </p>
     </section>
     `
     wrapper.onkeydown = (e) => e.stopPropagation()
@@ -47,11 +61,10 @@ const createWrapper = (state, callbackToStream) => {
     // and add the editor
     editor = CodeMirror.fromTextArea(wrapper.firstChild, editorOptions)
 
-    editor.setOption('extraKeys', {
-      Tab: (cm) => {
-        const spaces = Array(cm.getOption('indentUnit') + 1).join(' ')
-        cm.replaceSelection(spaces)
-      }
+    editor.on('change', (cm, change) => {
+      if (suppressChange) return
+      if (change.origin === 'setValue') return
+      notifyChange(cm.getValue())
     })
 
     // inject style sheet for the editor
@@ -64,14 +77,86 @@ const createWrapper = (state, callbackToStream) => {
   return wrapper
 }
 
+const isEditorFocused = () => {
+  if (!editor) return false
+  const active = document.activeElement
+  if (!active) return false
+  return active === editor.getInputField()
+}
+
+const save = async () => {
+  const code = editor ? editor.getValue() : ''
+  if (saveHandler) {
+    await saveHandler(code)
+  }
+  baseline = code
+}
+
+/*
+ * The editor API, exposed for other parts of the application.
+ * No globals, except window.__jscadStudio (see index.js)
+ */
+const editorApi = {
+  getCode: () => (editor ? editor.getValue() : ''),
+
+  setCode: (code, options) => {
+    const opts = options || {}
+    if (!editor) return
+    suppressChange = true
+    editor.setValue(code === undefined || code === null ? '' : code)
+    editor.setCursor(0, 0)
+    editor.refresh()
+    suppressChange = false
+    if (!opts.silent) notifyChange(editor.getValue())
+  },
+
+  getSelection: () => (editor ? editor.getSelection() : ''),
+
+  // evaluate the current editor code only. NO save.
+  render: () => {
+    if (!editorCallbackToStream || !editor) return false
+    const fileTree = createFileTree(editor.getValue())
+    if (!fileTree) return false
+    editorCallbackToStream.callback({ type: 'read', id: 'loadRemote', data: fileTree })
+    return true
+  },
+
+  // persist the project, then render
+  saveAndRender: async () => {
+    await save()
+    return editorApi.render()
+  },
+
+  isDirty: () => {
+    if (!editor) return false
+    return editor.getValue() !== baseline
+  },
+
+  onChange: (callback) => {
+    changeCallbacks.push(callback)
+    return () => {
+      const index = changeCallbacks.indexOf(callback)
+      if (index > -1) changeCallbacks.splice(index, 1)
+    }
+  },
+
+  // internal helpers, used by the views and the application shell
+  isFocused: isEditorFocused,
+  setSaveHandler: (handler) => { saveHandler = handler },
+  setBaseline: (code) => { baseline = code === undefined || code === null ? '' : code },
+  getBaseline: () => baseline,
+  isReady: () => !!editor
+}
+
 /*
  * Create the editor wrapper for handling changes to file contents.
  *
  * Note: Only the contents of a single file are loaded into the editor. No projects.
  * Note: Only the contents of javascript files are loaded into the editor. No external formats.
  */
-const editorWrapper = (state, editorCallbackToStream) => {
-  const el = createWrapper(state, editorCallbackToStream)
+const editorWrapper = (state, callbackToStream) => {
+  const el = createWrapper(state, callbackToStream)
+  editorCallbackToStream = callbackToStream
 
   // and adjust the state
   if (state.activeTool === 'editor') {
@@ -92,11 +177,21 @@ const editorWrapper = (state, editorCallbackToStream) => {
       Tab: (cm) => {
         const spaces = Array(cm.getOption('indentUnit') + 1).join(' ')
         cm.replaceSelection(spaces)
+      },
+      'Ctrl-S': (cm) => {
+        cm.getInputField().blur()
+        editorApi.saveAndRender()
+        return false
+      },
+      'Cmd-S': (cm) => {
+        cm.getInputField().blur()
+        editorApi.saveAndRender()
+        return false
       }
     }
     extraKeys[key] = (cm) => {
-      const fileTree = createFileTree(cm)
-      if (fileTree) editorCallbackToStream.callback({ type: 'read', id: 'loadRemote', data: fileTree })
+      editorApi.render()
+      return false
     }
     editor.setOption('extraKeys', extraKeys)
 
@@ -110,6 +205,9 @@ const editorWrapper = (state, editorCallbackToStream) => {
   }
 
   // and adjust the contents if any
+  // NOTE: the contents are only replaced when another design was loaded.
+  // Rendering the editor contents changes the design as well, but must not
+  // discard the changes made by the user.
   if (state.design && state.design.filesAndFolders) {
     if (state.design.filesAndFolders.length === 1) {
       const file0 = state.design.filesAndFolders[0]
@@ -119,12 +217,15 @@ const editorWrapper = (state, editorCallbackToStream) => {
       } else {
         source = '// imported from project'
       }
-      const prevsource = editor.getValue()
-      if (source !== prevsource) {
-        editor.focus()
-        editor.setValue(source)
-        editor.setCursor(0, 0)
-        editor.refresh()
+      const mainPath = state.design.mainPath || ''
+      const isNewDesign = mainPath !== lastSyncedMainPath
+      const contentChanged = source !== lastSyncedSource
+      if (isNewDesign && contentChanged) {
+        editorApi.setCode(source)
+        editorApi.setBaseline(source)
+        lastSyncedMainPath = mainPath
+        lastSyncedSource = source
+        setTimeout(() => editor.refresh(), 0)
       }
     }
   }
@@ -133,5 +234,6 @@ const editorWrapper = (state, editorCallbackToStream) => {
 }
 
 module.exports = {
-  editorWrapper
+  editorWrapper,
+  editorApi
 }

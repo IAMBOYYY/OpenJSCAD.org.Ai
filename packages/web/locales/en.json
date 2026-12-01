@@ -58,5 +58,14 @@
   "editorCommand":"Editor command",
   "reevaluate":"Compile",
 
+  "render":"Render",
+  "save":"Save",
+  "saved":"Saved",
+  "rendering":"Rendering...",
+  "rendered in":"Rendered in",
+  "auto render after typing stops":"Auto render after typing stops",
+  "render the current code":"Render the current code",
+  "save the project and render":"Save the project and render",
+
   "always":"Always"
 }

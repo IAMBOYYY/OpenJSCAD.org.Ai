@@ -452,3 +452,85 @@ input.error::placeholder { /* Chrome, Firefox, Opera, Safari 10.1+ */
   color: gray;
   user-select: none;
 }
+
+/* --- action bar (render / save) --- */
+#actionBar {
+  position: absolute;
+  left: 10px;
+  bottom: 10px;
+  z-index: 5;
+  display: flex;
+  gap: 8px;
+}
+
+.actionButton {
+  position: relative;
+  min-width: 64px;
+  min-height: 44px;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  margin: 0px;
+  padding: 4px 10px;
+  opacity: 1;
+  background-color: rgba(255, 255, 255, 0.92);
+  border: 1px solid #bfbcbc;
+  border-radius: 8px;
+  color: var(--main-text-color);
+  cursor: pointer;
+}
+
+.actionButton .actionLabel {
+  font-size: 11px;
+  line-height: 1;
+}
+
+.actionButton:focus-visible {
+  outline: 2px solid rgb(0, 153, 255);
+  outline-offset: 2px;
+}
+
+.unsavedDot {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background-color: #e5533d;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.9);
+}
+
+/* --- toasts --- */
+#toastContainer {
+  position: fixed;
+  left: 50%;
+  bottom: 76px;
+  transform: translateX(-50%);
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  pointer-events: none;
+}
+
+.toast {
+  max-width: 90vw;
+  padding: 10px 16px;
+  border-radius: 8px;
+  font-size: 14px;
+  color: #ffffff;
+  background-color: rgba(32, 32, 32, 0.92);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+}
+
+.toast.success {
+  background-color: rgba(30, 116, 78, 0.94);
+}
+
+.toast.error {
+  background-color: rgba(155, 44, 44, 0.94);
+}

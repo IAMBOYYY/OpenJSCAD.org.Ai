@@ -38,6 +38,13 @@ const options = (state, i18n) => {
     </label>
   </fieldset>
 
+  <fieldset>
+    <legend> <h3> ${i18n`Editing`}</h3> </legend>
+    <label for='toggleAutoRender'>${i18n`auto render after typing stops`}
+      <input id='toggleAutoRender' type='checkbox' checked=${state.design.autoRenderAfterTyping} />
+    </label>
+  </fieldset>
+
   ${shortcuts}
 
 </section>`

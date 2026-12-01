@@ -17,11 +17,13 @@ const makeActions = (sources) => {
   const exportActions = require('./exports')({ sources })
 
   const designActions = require('./design')({ sources })
+  const studioActions = require('./actions')({ sources })
 
   const actions = [
     errorActions,
     designActions,
     exportActions,
+    studioActions,
 
     toolActions,
     themeActions,

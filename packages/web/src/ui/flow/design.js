@@ -305,6 +305,12 @@ const actions = ({ sources }) => {
     .thru(withLatestFrom(reducers.toggleInstantUpdate, sources.state))
     .map((data) => ({ type: 'toggleInstantUpdate', state: data, sink: 'state' }))
 
+  const toggleAutoRender$ = most.mergeArray([
+    sources.dom.select('#toggleAutoRender').events('click').map((event) => event.target.checked)
+  ])
+    .thru(withLatestFrom(reducers.toggleAutoRender, sources.state))
+    .map((data) => ({ type: 'toggleAutoRender', state: data, sink: 'state' }))
+
   const toggleVTreeMode$ = most.mergeArray([
     sources.dom.select('#toggleVtreeMode').events('click').map((event) => event.target.checked)
   ])
@@ -344,6 +350,7 @@ const actions = ({ sources }) => {
     // ui related
     toggleAutoReload$,
     toggleInstantUpdate$,
+    toggleAutoRender$,
     toggleVTreeMode$,
     setSolidsTimeout$
   }

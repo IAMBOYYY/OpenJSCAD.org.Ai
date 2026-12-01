@@ -110,6 +110,13 @@ const makeJscad = async (targetElement, options) => {
   // increase the count of jscad instances in this page
   instances += 1
 
+  // debug handle, the only global added by the studio
+  window.__jscadStudio = {
+    version: packageMetadata.version,
+    editor: require('./ui/views/editor').editorApi,
+    bus: require('./utils/bus').bus
+  }
+
   // See ui/flow/viewer.js for the initial states
   //setTimeout(() => { document.getElementById('toggleAxes').click() }, 100)
   //setTimeout(() => { document.getElementById('toggleGrid').click() }, 200)

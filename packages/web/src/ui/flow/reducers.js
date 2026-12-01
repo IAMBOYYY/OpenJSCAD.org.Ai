@@ -26,6 +26,7 @@ const serializableFields = [
   'vtreeMode',
   'autoReload',
   'instantUpdate',
+  'autoRenderAfterTyping',
   'solidsTimeOut'
 ]
 
@@ -45,6 +46,7 @@ const reducers = {
       // code
       instantUpdate: false,
       autoReload: false,
+      autoRenderAfterTyping: false,
       // parameters
       parameterDefinitions: [],
       parameterValues: {},
@@ -218,13 +220,14 @@ const reducers = {
       vtreeMode,
       autoReload,
       instantUpdate,
+      autoRenderAfterTyping,
       solidsTimeOut
     } = data
     // FIXME : clunky but needed to make sure we have no invalid settings
     if (vtreeMode === undefined) {
       return { design: state.design }
     }
-    const design = Object.assign({}, state.design, { vtreeMode, autoReload, instantUpdate, solidsTimeOut })
+    const design = Object.assign({}, state.design, { vtreeMode, autoReload, instantUpdate, autoRenderAfterTyping, solidsTimeOut })
     return {
       design
     }
@@ -287,6 +290,11 @@ const reducers = {
 
   toggleInstantUpdate: (state, instantUpdate) => {
     const design = Object.assign({}, state.design, { instantUpdate })
+    return { design }
+  },
+
+  toggleAutoRender: (state, autoRenderAfterTyping) => {
+    const design = Object.assign({}, state.design, { autoRenderAfterTyping })
     return { design }
   },
 

@@ -39,8 +39,12 @@
     </script>
     <script language="javascript">
       window.addEventListener('beforeunload', (event) => {
-        event.preventDefault()
-        event.returnValue = ''
+        // only warn when there are unsaved changes
+        const studio = window.__jscadStudio
+        if (studio && studio.editor && studio.editor.isDirty && studio.editor.isDirty()) {
+          event.preventDefault()
+          event.returnValue = ''
+        }
       })
     </script>
   </body>

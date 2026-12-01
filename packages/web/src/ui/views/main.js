@@ -13,6 +13,7 @@ const dom = (state, i18n, paramsCallbacktoStream, editorCallbackToStream) => {
   const io = require('./io')(state, i18n)
   const editor = require('./editor').editorWrapper(state, editorCallbackToStream, i18n)
   const toolBar = require('./toolbar')(state, i18n)
+  const actionBar = require('./actionBar')(state, i18n)
 
   const viewer = require('./viewer')(state, i18n)
   const viewerControls = require('./viewerControls')(state, i18n)
@@ -38,6 +39,7 @@ const dom = (state, i18n, paramsCallbacktoStream, editorCallbackToStream) => {
     </div>
 
     ${toolBar}
+    ${actionBar}
     ${viewerControls}
 
     <!-- bare bones essentials -->

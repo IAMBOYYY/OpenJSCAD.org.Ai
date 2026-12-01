@@ -22,6 +22,13 @@ const help = (state, i18n) => {
         </ul>
       </div>
       <div>
+        <h3>${i18n`Shortcuts`}:</h3>
+        <ul>
+          <li><b>Shift+Enter</b>: ${i18n`render the current code`}</li>
+          <li><b>Ctrl+S</b> / <b>Cmd+S</b>: ${i18n`save the project and render`}</li>
+        </ul>
+      </div>
+      <div>
         <h3>${i18n`Examples`}:</h3>
         ${exampleUl}
       </div>
