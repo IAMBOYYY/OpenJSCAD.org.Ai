@@ -21,6 +21,9 @@ const dom = (state, i18n, paramsCallbacktoStream, editorCallbackToStream) => {
   const viewer = require('./viewer')(state, i18n)
   const viewerControls = require('./viewerControls')(state, i18n)
 
+  // the AI panel lives outside of the application tree
+  require('./ai')
+
   const busy = !!(state.status && state.status.busy)
 
   if (state.themes && state.themes.themeSettings) {

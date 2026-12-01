@@ -837,6 +837,203 @@ input.error::placeholder { /* Chrome, Firefox, Opera, Safari 10.1+ */
   font-size: var(--editor-font-size, 14px);
 }
 
+/* --- the AI panel --- */
+.aiPanel {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  top: 0;
+  z-index: 40;
+  display: none;
+  flex-direction: column;
+  background-color: #fbfbfb;
+  color: #222222;
+}
+
+.aiPanel.open {
+  display: flex;
+}
+
+.aiTabs {
+  display: flex;
+  gap: 4px;
+  padding: 8px 8px 0 8px;
+  padding-top: calc(8px + env(safe-area-inset-top));
+  border-bottom: 1px solid #e0e0e0;
+  background-color: #ffffff;
+}
+
+.aiTab {
+  flex: 1;
+  min-height: 44px;
+  opacity: 1;
+  border: none;
+  border-bottom: 2px solid transparent;
+  border-radius: 0px;
+  background-color: transparent;
+  font-size: 15px;
+}
+
+.aiTab.active {
+  border-bottom-color: #1976d2;
+  color: #1976d2;
+}
+
+.aiContent {
+  flex: 1;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding: 10px 10px calc(20px + env(safe-area-inset-bottom)) 10px;
+}
+
+.aiRow {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 10px;
+}
+
+.aiLabel {
+  font-size: 13px;
+  color: #555555;
+}
+
+.aiInput {
+  width: 100%;
+  min-height: 40px;
+  font-size: 16px;
+  padding: 6px 8px;
+  border: 1px solid #bfbcbc;
+  border-radius: 6px;
+  background-color: #ffffff;
+}
+
+.aiTextarea {
+  font-family: monospace;
+  font-size: 13px;
+  min-height: 140px;
+}
+
+.aiInline {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.aiSmallButton {
+  min-height: 40px;
+  opacity: 1;
+  border-radius: 6px;
+  background-color: #ffffff;
+}
+
+.aiSmallButton.danger {
+  color: #b3261e;
+  border-color: #b3261e;
+}
+
+.aiActions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.aiNotice {
+  font-size: 13px;
+  color: #444444;
+  background-color: #eef4fb;
+  border-radius: 8px;
+  padding: 8px 10px;
+  margin-bottom: 12px;
+}
+
+.aiStatus {
+  font-size: 12px;
+  color: #666666;
+  min-height: 16px;
+}
+
+.aiSubtitle {
+  font-weight: bold;
+  margin: 14px 0 6px 0;
+}
+
+.aiLink {
+  font-size: 13px;
+  margin-left: 6px;
+}
+
+.providerCard {
+  border: 1px solid #e0e0e0;
+  border-radius: 10px;
+  padding: 10px;
+  margin-bottom: 12px;
+  background-color: #ffffff;
+}
+
+.providerHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-weight: bold;
+  margin-bottom: 8px;
+}
+
+.modelList {
+  margin-top: 8px;
+  border-top: 1px solid #eeeeee;
+  padding-top: 8px;
+}
+
+.modelResults {
+  max-height: 220px;
+  overflow-y: auto;
+  margin-top: 6px;
+}
+
+.modelItem {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 36px;
+  text-align: left;
+  opacity: 1;
+  border: none;
+  border-bottom: 1px solid #f0f0f0;
+  border-radius: 0px;
+  background-color: transparent;
+  font-size: 13px;
+  word-break: break-all;
+}
+
+.modelBadge {
+  font-size: 10px;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background-color: #eeeeee;
+  color: #444444;
+}
+
+.modelBadge.free {
+  background-color: #d7f0d7;
+  color: #1e744e;
+}
+
+.modelBadge.vision {
+  background-color: #dbe7fb;
+  color: #14509b;
+}
+
+.aiPlaceholder {
+  padding: 20px 10px;
+  color: #666666;
+}
+
 /* --- the mobile layout --- */
 @media (max-width: 899px) {
   html,
@@ -1020,6 +1217,10 @@ input.error::placeholder { /* Chrome, Firefox, Opera, Safari 10.1+ */
 
   #toastContainer {
     bottom: calc(80px + env(safe-area-inset-bottom));
+  }
+
+  .aiPanel {
+    bottom: calc(56px + env(safe-area-inset-bottom));
   }
 
   .sheetPanel {

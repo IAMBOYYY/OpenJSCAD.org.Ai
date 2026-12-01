@@ -1,0 +1,156 @@
+[
+  {
+    "id": "gemini",
+    "name": "Google Gemini",
+    "adapter": "gemini",
+    "baseUrl": "https://generativelanguage.googleapis.com/v1beta",
+    "keyUrl": "https://aistudio.google.com/apikey",
+    "free": "free tier (limits apply)",
+    "vision": true,
+    "proxy": "auto",
+    "aliases": ["gemini", "g", "google"]
+  },
+  {
+    "id": "openai",
+    "name": "OpenAI",
+    "adapter": "openai-compatible",
+    "baseUrl": "https://api.openai.com/v1",
+    "keyUrl": "https://platform.openai.com/api-keys",
+    "free": "paid",
+    "vision": true,
+    "proxy": "auto",
+    "aliases": ["gpt", "openai"]
+  },
+  {
+    "id": "anthropic",
+    "name": "Anthropic Claude",
+    "adapter": "anthropionic",
+    "baseUrl": "https://api.anthropic.com/v1",
+    "keyUrl": "https://console.anthropic.com/settings/keys",
+    "free": "paid",
+    "vision": true,
+    "proxy": "auto",
+    "aliases": ["claude", "anthropic"]
+  },
+  {
+    "id": "openrouter",
+    "name": "OpenRouter",
+    "adapter": "openai-compatible",
+    "baseUrl": "https://openrouter.ai/api/v1",
+    "keyUrl": "https://openrouter.ai/keys",
+    "free": "many free models (limits apply)",
+    "vision": true,
+    "proxy": "auto",
+    "aliases": ["router", "or"]
+  },
+  {
+    "id": "nvidia",
+    "name": "NVIDIA NIM",
+    "adapter": "openai-compatible",
+    "baseUrl": "https://integrate.api.nvidia.com/v1",
+    "keyUrl": "https://build.nvidia.com",
+    "free": "free credits (limits apply)",
+    "vision": false,
+    "proxy": "always",
+    "aliases": ["nvidia", "nv"]
+  },
+  {
+    "id": "xai",
+    "name": "xAI Grok",
+    "adapter": "openai-compatible",
+    "baseUrl": "https://api.x.ai/v1",
+    "keyUrl": "https://console.x.ai",
+    "free": "paid",
+    "vision": true,
+    "proxy": "auto",
+    "aliases": ["grok", "xai"]
+  },
+  {
+    "id": "groq",
+    "name": "Groq",
+    "adapter": "openai-compatible",
+    "baseUrl": "https://api.groq.com/openai/v1",
+    "keyUrl": "https://console.groq.com/keys",
+    "free": "free tier (limits apply)",
+    "vision": false,
+    "proxy": "auto",
+    "aliases": ["groq"]
+  },
+  {
+    "id": "cerebras",
+    "name": "Cerebras",
+    "adapter": "openai-compatible",
+    "baseUrl": "https://api.cerebras.ai/v1",
+    "keyUrl": "https://cloud.cerebras.ai",
+    "free": "free tier (limits apply)",
+    "vision": false,
+    "proxy": "auto",
+    "aliases": ["cerebras"]
+  },
+  {
+    "id": "mistral",
+    "name": "Mistral AI",
+    "adapter": "openai-compatible",
+    "baseUrl": "https://api.mistral.ai/v1",
+    "keyUrl": "https://console.mistral.ai/api-keys",
+    "free": "experiment tier (limits apply)",
+    "vision": true,
+    "proxy": "auto",
+    "aliases": ["mistral"]
+  },
+  {
+    "id": "deepseek",
+    "name": "DeepSeek",
+    "adapter": "openai-compatible",
+    "baseUrl": "https://api.deepseek.com/v1",
+    "keyUrl": "https://platform.deepseek.com/api_keys",
+    "free": "cheap",
+    "vision": false,
+    "proxy": "auto",
+    "aliases": ["deepseek"]
+  },
+  {
+    "id": "together",
+    "name": "Together AI",
+    "adapter": "openai-compatible",
+    "baseUrl": "https://api.together.xyz/v1",
+    "keyUrl": "https://api.together.ai/settings/api-keys",
+    "free": "paid",
+    "vision": true,
+    "proxy": "auto",
+    "aliases": ["together"]
+  },
+  {
+    "id": "huggingface",
+    "name": "Hugging Face Router",
+    "adapter": "openai-compatible",
+    "baseUrl": "https://router.huggingface.co/v1",
+    "keyUrl": "https://huggingface.co/settings/tokens",
+    "free": "free credits (limits apply)",
+    "vision": true,
+    "proxy": "auto",
+    "aliases": ["hf", "huggingface"]
+  },
+  {
+    "id": "sambanova",
+    "name": "SambaNova",
+    "adapter": "openai-compatible",
+    "baseUrl": "https://api.sambanova.ai/v1",
+    "keyUrl": "https://cloud.sambanova.ai/apis",
+    "free": "free tier (limits apply)",
+    "vision": false,
+    "proxy": "auto",
+    "aliases": ["samba", "sambanova"]
+  },
+  {
+    "id": "custom",
+    "name": "Custom (Ollama, LM Studio, ...)",
+    "adapter": "openai-compatible",
+    "baseUrl": "http://localhost:11434/v1",
+    "keyUrl": "",
+    "free": "local",
+    "vision": false,
+    "proxy": "never",
+    "aliases": ["custom", "local", "ollama"]
+  }
+]

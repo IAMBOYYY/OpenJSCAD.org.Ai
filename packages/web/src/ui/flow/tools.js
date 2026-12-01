@@ -21,11 +21,20 @@ const actions = ({ sources }) => {
       return { activeTool }
     }, sources.state))
     .map((payload) => Object.assign({}, { type: 'setActiveTool', sink: 'state' }, { state: payload }))
+    .tap((payload) => {
+      // the panels which live outside of the application tree
+      const commands = require('../../utils/commands')
+      commands.send({ type: 'panel', data: payload.state.activeTool })
+    })
 
   // the view tab closes all panels
   const closePanel$ = sources.dom.select('#tabView').events('click')
     .thru(withLatestFrom((state, _) => ({ activeTool: undefined }), sources.state))
     .map((payload) => Object.assign({}, { type: 'setActiveTool', sink: 'state' }, { state: payload }))
+    .tap((payload) => {
+      const commands = require('../../utils/commands')
+      commands.send({ type: 'panel', data: payload.state.activeTool })
+    })
 
   return { setActiveTool$, closePanel$ }
 }
