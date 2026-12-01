@@ -19,7 +19,8 @@ const reducers = {
         show: true
       },
       camera: {
-        position: ''
+        position: '',
+        projectionType: 'perspective'
       }
     }
     return { viewer }
@@ -108,6 +109,39 @@ const actions = ({ sources }) => {
     .thru(withLatestFrom((state, action) => reducers[action.type](state, action.data), sources.state))
     .map((data) => ({ type: 'otherActions', state: data, sink: 'state' }))
 
+  // camera presets, from the viewer controls
+  const presetViews$ = most.mergeArray([
+    sources.dom.select('#viewTopBtn').events('click').map(() => 'top'),
+    sources.dom.select('#viewFrontBtn').events('click').map(() => 'front'),
+    sources.dom.select('#viewSideBtn').events('click').map(() => 'right'),
+    sources.commands.filter((command) => command.type === 'toPresetView').map((command) => command.data)
+  ])
+    .thru(withLatestFrom(reducers.toPresetView, sources.state))
+    .map((data) => ({ type: 'toPresetView', state: data, sink: 'state' }))
+
+  // fit the model in the view
+  const fitView$ = sources.dom.select('#fitViewBtn').events('click')
+    .map(() => {
+      const commands = require('../../utils/commands')
+      commands.send({ type: 'fitView' })
+      return undefined
+    })
+
+  // perspective / orthographic
+  const setProjectionType$ = most.mergeArray([
+    sources.dom.select('#toggleProjectionBtn').events('click'),
+    sources.commands.filter((command) => command.type === 'setProjectionType')
+  ])
+    .thru(withLatestFrom((state, command) => {
+      const current = state.viewer.camera.projectionType
+      const requested = command && command.data ? command.data : undefined
+      const projectionType = requested || (current === 'orthographic' ? 'perspective' : 'orthographic')
+      const camera = Object.assign({}, state.viewer.camera, { projectionType })
+      const viewer = Object.assign({}, state.viewer, { camera })
+      return { viewer }
+    }, sources.state))
+    .map((data) => ({ type: 'setProjectionType', state: data, sink: 'state' }))
+
   return {
     // 3d viewer
     initializeViewer$,
@@ -115,7 +149,10 @@ const actions = ({ sources }) => {
     toggleAxes$,
     toggleAutoRotate$,
     toggleAutoZoom$,
-    otherViewerActions$
+    otherViewerActions$,
+    presetViews$,
+    fitView$,
+    setProjectionType$
   }
 }
 

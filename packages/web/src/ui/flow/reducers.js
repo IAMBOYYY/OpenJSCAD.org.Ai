@@ -14,7 +14,8 @@ const designEqualityFields = [
   'parameterValues',
   'mainPath',
   'filesAndFolders',
-  'vtreeMode' // also trigger a recompute when vtree mode is enabled/disabled
+  'vtreeMode', // also trigger a recompute when vtree mode is enabled/disabled
+  'quality' // the quality is injected into the parameters
 ]
 
 // what fields we want to de/serialize
@@ -27,8 +28,20 @@ const serializableFields = [
   'autoReload',
   'instantUpdate',
   'autoRenderAfterTyping',
+  'quality',
+  'qualityPreset',
+  'editorFontSize',
+  'editorLineWrap',
+  'sharpRendering',
+  'lowPowerMode',
   'solidsTimeOut'
 ]
+
+const QUALITY_PRESETS = {
+  draft: 0.35,
+  medium: 0.6,
+  high: 1.0
+}
 
 const reducers = {
   /**
@@ -36,6 +49,7 @@ const reducers = {
    * @returns {Object} the default state for designs
    */
   initialize: () => {
+    const { isTouchDevice } = require('../../utils/device')
     const design = {
       // metadata
       name: '',
@@ -47,6 +61,15 @@ const reducers = {
       instantUpdate: false,
       autoReload: false,
       autoRenderAfterTyping: false,
+      // quality of the preview
+      quality: isTouchDevice() ? 0.35 : 1.0,
+      qualityPreset: isTouchDevice() ? 'draft' : 'high',
+      // editor
+      editorFontSize: 14,
+      editorLineWrap: true,
+      // viewer
+      sharpRendering: false,
+      lowPowerMode: false,
       // parameters
       parameterDefinitions: [],
       parameterValues: {},
@@ -221,19 +244,45 @@ const reducers = {
       autoReload,
       instantUpdate,
       autoRenderAfterTyping,
+      quality,
+      qualityPreset,
+      editorFontSize,
+      editorLineWrap,
+      sharpRendering,
+      lowPowerMode,
       solidsTimeOut
     } = data
     // FIXME : clunky but needed to make sure we have no invalid settings
     if (vtreeMode === undefined) {
       return { design: state.design }
     }
-    const design = Object.assign({}, state.design, { vtreeMode, autoReload, instantUpdate, autoRenderAfterTyping, solidsTimeOut })
+    const design = Object.assign({}, state.design, {
+      vtreeMode,
+      autoReload,
+      instantUpdate,
+      solidsTimeOut
+    })
+    // only override the values which are actually stored
+    if (autoRenderAfterTyping !== undefined) design.autoRenderAfterTyping = autoRenderAfterTyping
+    if (quality !== undefined) design.quality = quality
+    if (qualityPreset !== undefined) design.qualityPreset = qualityPreset
+    if (editorFontSize !== undefined) design.editorFontSize = editorFontSize
+    if (editorLineWrap !== undefined) design.editorLineWrap = editorLineWrap
+    if (sharpRendering !== undefined) design.sharpRendering = sharpRendering
+    if (lowPowerMode !== undefined) design.lowPowerMode = lowPowerMode
     return {
       design
     }
   },
 
-  requestGeometryRecompute: ({ design }, _) => keep(['mainPath', 'parameterValues', 'filesAndFolders', 'vtreeMode', 'lookup', 'lookupCounts'], design),
+  requestGeometryRecompute: ({ design }, _) => {
+    const request = keep(['mainPath', 'parameterValues', 'filesAndFolders', 'vtreeMode', 'lookup', 'lookupCounts'], design)
+    // the quality is injected into the parameters, so that the scripts can
+    // scale the number of segments
+    const quality = design.quality === undefined ? 1 : design.quality
+    request.parameterValues = Object.assign({}, request.parameterValues, { _quality: quality })
+    return request
+  },
 
   timeoutGeometryRecompute: ({ status }, _) => {
     if (status.isBusy) { // still computing... we can kill it
@@ -295,6 +344,37 @@ const reducers = {
 
   toggleAutoRender: (state, autoRenderAfterTyping) => {
     const design = Object.assign({}, state.design, { autoRenderAfterTyping })
+    return { design }
+  },
+
+  setQuality: (state, data) => {    const quality = typeof data === 'number' ? data : (QUALITY_PRESETS[data] || 1)
+    const qualityPreset = typeof data === 'number' ? 'custom' : data
+    const design = Object.assign({}, state.design, { quality, qualityPreset })
+    return { design }
+  },
+
+  setProjectName: (state, projectName) => {
+    const design = Object.assign({}, state.design, { projectName })
+    return { design }
+  },
+
+  setEditorFontSize: (state, editorFontSize) => {
+    const design = Object.assign({}, state.design, { editorFontSize })
+    return { design }
+  },
+
+  setEditorLineWrap: (state, editorLineWrap) => {
+    const design = Object.assign({}, state.design, { editorLineWrap })
+    return { design }
+  },
+
+  setSharpRendering: (state, sharpRendering) => {
+    const design = Object.assign({}, state.design, { sharpRendering })
+    return { design }
+  },
+
+  setLowPowerMode: (state, lowPowerMode) => {
+    const design = Object.assign({}, state.design, { lowPowerMode })
     return { design }
   },
 

@@ -311,6 +311,62 @@ const actions = ({ sources }) => {
     .thru(withLatestFrom(reducers.toggleAutoRender, sources.state))
     .map((data) => ({ type: 'toggleAutoRender', state: data, sink: 'state' }))
 
+  // the quality of the preview : draft, medium, high or a custom value
+  const setQuality$ = most.mergeArray([
+    sources.dom.select('#qualitySelect').events('change').map((event) => event.target.value),
+    sources.dom.select('#qualityCustom').events('change').map((event) => parseFloat(event.target.value)),
+    sources.commands.filter((command) => command.type === 'setQuality').map((command) => command.data)
+  ])
+    .map((value) => {
+      if (typeof value === 'number') return value
+      const parsed = parseFloat(value)
+      if (!isNaN(parsed) && isFinite(parsed)) return parsed
+      return value
+    })
+    .thru(withLatestFrom(reducers.setQuality, sources.state))
+    .map((data) => ({ type: 'setQuality', state: data, sink: 'state' }))
+    .multicast()
+
+  // the name of the current project
+  const setProjectName$ = sources.commands
+    .filter((command) => command.type === 'setProjectName')
+    .map((command) => command.data)
+    .thru(withLatestFrom(reducers.setProjectName, sources.state))
+    .map((data) => ({ type: 'setProjectName', state: data, sink: 'state' }))
+
+  // cancel the current render
+  const cancelRender$ = most.mergeArray([
+    sources.dom.select('#cancelRenderBtn').events('click'),
+    sources.commands.filter((command) => command.type === 'cancelRender')
+  ])
+    .map(() => ({ sink: 'geometryWorker', cmd: 'cancel' }))
+    .multicast()
+
+  // editor settings
+  const setEditorFontSize$ = most.mergeArray([
+    sources.dom.select('#editorFontSize').events('change').map((event) => parseFloat(event.target.value))
+  ])
+    .thru(withLatestFrom(reducers.setEditorFontSize, sources.state))
+    .map((data) => ({ type: 'setEditorFontSize', state: data, sink: 'state' }))
+
+  const setEditorLineWrap$ = most.mergeArray([
+    sources.dom.select('#toggleEditorLineWrap').events('click').map((event) => event.target.checked)
+  ])
+    .thru(withLatestFrom(reducers.setEditorLineWrap, sources.state))
+    .map((data) => ({ type: 'setEditorLineWrap', state: data, sink: 'state' }))
+
+  const setSharpRendering$ = most.mergeArray([
+    sources.dom.select('#toggleSharpRendering').events('click').map((event) => event.target.checked)
+  ])
+    .thru(withLatestFrom(reducers.setSharpRendering, sources.state))
+    .map((data) => ({ type: 'setSharpRendering', state: data, sink: 'state' }))
+
+  const setLowPowerMode$ = most.mergeArray([
+    sources.dom.select('#toggleLowPowerMode').events('click').map((event) => event.target.checked)
+  ])
+    .thru(withLatestFrom(reducers.setLowPowerMode, sources.state))
+    .map((data) => ({ type: 'setLowPowerMode', state: data, sink: 'state' }))
+
   const toggleVTreeMode$ = most.mergeArray([
     sources.dom.select('#toggleVtreeMode').events('click').map((event) => event.target.checked)
   ])
@@ -351,6 +407,13 @@ const actions = ({ sources }) => {
     toggleAutoReload$,
     toggleInstantUpdate$,
     toggleAutoRender$,
+    setQuality$,
+    setProjectName$,
+    cancelRender$,
+    setEditorFontSize$,
+    setEditorLineWrap$,
+    setSharpRendering$,
+    setLowPowerMode$,
     toggleVTreeMode$,
     setSolidsTimeout$
   }

@@ -174,6 +174,12 @@ section#params {
 #paramsTable .controlsLine{
   padding-top: 10px;
 }
+
+#paramsTable .paramNumber {
+  width: 84px;
+  margin-left: 6px;
+  min-height: 32px;
+}
 span#paramsControls {
   display: block;
   text-align: right;
@@ -737,4 +743,286 @@ input.error::placeholder { /* Chrome, Firefox, Opera, Safari 10.1+ */
 
 .diffText {
   padding-right: 8px;
+}
+
+/* --- the studio shell --- */
+#header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+#header h3 {
+  font-size: 1em;
+  margin: 0px;
+}
+
+#designName {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 60vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#headerActions button {
+  min-width: 44px;
+  min-height: 44px;
+  font-size: 20px;
+  opacity: 1;
+}
+
+#bottomBar {
+  display: none;
+}
+
+.bottomTab {
+  flex: 1;
+  min-height: 44px;
+  opacity: 1;
+  border: none;
+  border-radius: 0px;
+  background-color: transparent;
+  font-size: 12px;
+  padding: 4px 2px;
+}
+
+.bottomTab.active {
+  background-color: rgba(0, 188, 212, 0.25);
+}
+
+#hud {
+  position: absolute;
+  top: 52px;
+  right: 10px;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  font-size: 11px;
+  color: var(--secondary-text-color, #666666);
+  background-color: rgba(255, 255, 255, 0.65);
+  border-radius: 6px;
+  padding: 4px 6px;
+  pointer-events: none;
+  user-select: none;
+}
+
+.hudWarning {
+  color: #b3261e;
+  font-weight: bold;
+}
+
+.cancelRender {
+  position: absolute;
+  top: 52px;
+  left: 10px;
+  z-index: 3;
+  min-height: 44px;
+  opacity: 1;
+  border-radius: 8px;
+  background-color: #ffffff;
+  border-color: #b3261e;
+  color: #b3261e;
+}
+
+.symbolRow {
+  display: none;
+}
+
+.CodeMirror {
+  font-size: var(--editor-font-size, 14px);
+}
+
+/* --- the mobile layout --- */
+@media (max-width: 899px) {
+  html,
+  body {
+    height: 100vh;
+    height: 100dvh;
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+
+  body {
+    -webkit-text-size-adjust: 100%;
+  }
+
+  #container {
+    height: 100vh;
+    height: 100dvh;
+    overflow: hidden;
+  }
+
+  input,
+  textarea,
+  select,
+  button {
+    font-size: 16px;
+  }
+
+  #header {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: calc(44px + env(safe-area-inset-top));
+    padding: env(safe-area-inset-top) 8px 0 8px;
+    background-color: rgba(255, 255, 255, 0.9);
+    border-bottom: 1px solid rgba(0, 0, 0, 0.1);
+    z-index: 30;
+  }
+
+  #bottomBar {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: calc(56px + env(safe-area-inset-bottom));
+    padding-bottom: env(safe-area-inset-bottom);
+    display: flex;
+    background-color: rgba(255, 255, 255, 0.96);
+    border-top: 1px solid rgba(0, 0, 0, 0.12);
+    z-index: 30;
+    touch-action: manipulation;
+  }
+
+  #toolbar {
+    display: none;
+  }
+
+  #actionBar {
+    left: 8px;
+    bottom: calc(64px + env(safe-area-inset-bottom));
+  }
+
+  #controls {
+    top: calc(48px + env(safe-area-inset-top));
+    padding: 0px 8px;
+  }
+
+  #controls .controlButtons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 6px;
+  }
+
+  #controls button {
+    min-width: 44px;
+    min-height: 44px;
+    opacity: 1;
+    border-radius: 8px;
+  }
+
+  #controls .controlToggles {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  #hud {
+    top: calc(100px + env(safe-area-inset-top));
+    right: 8px;
+  }
+
+  .cancelRender {
+    top: calc(48px + env(safe-area-inset-top));
+    left: 8px;
+  }
+
+  section#params {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: calc(56px + env(safe-area-inset-bottom));
+    height: 55%;
+    max-height: none;
+    display: none;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    z-index: 20;
+    background-color: #fbfbfb;
+    color: #222222;
+    border-radius: 14px 14px 0 0;
+    padding: 10px 10px 20px 10px;
+  }
+
+  section#params.open {
+    display: block;
+  }
+
+  #paramsTable td {
+    padding: 4px 10px 8px 4px;
+  }
+
+  #paramsTable input[type='range'] {
+    width: 100%;
+    min-height: 44px;
+  }
+
+  section.popup-menu {
+    position: fixed;
+    left: 0;
+    right: 0;
+    top: auto;
+    bottom: calc(56px + env(safe-area-inset-bottom));
+    width: 100%;
+    max-height: 70%;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    z-index: 25;
+    border-radius: 14px 14px 0 0;
+  }
+
+  #editor {
+    position: fixed;
+    left: 0;
+    right: 0;
+    top: 0;
+    bottom: calc(56px + env(safe-area-inset-bottom));
+    width: 100%;
+    max-height: none;
+    z-index: 22;
+    display: flex;
+    flex-direction: column;
+    background-color: #ffffff;
+  }
+
+  #editor .CodeMirror {
+    flex: 1;
+    height: auto;
+  }
+
+  .symbolRow {
+    display: flex;
+    gap: 4px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding: 4px;
+    border-top: 1px solid #dddddd;
+    background-color: #f7f7f7;
+    touch-action: pan-x;
+  }
+
+  .symbolButton {
+    min-width: 40px;
+    min-height: 40px;
+    opacity: 1;
+    margin: 0px;
+    padding: 2px 8px;
+    border-radius: 6px;
+    font-family: monospace;
+  }
+
+  #toastContainer {
+    bottom: calc(80px + env(safe-area-inset-bottom));
+  }
+
+  .sheetPanel {
+    width: 100%;
+  }
 }

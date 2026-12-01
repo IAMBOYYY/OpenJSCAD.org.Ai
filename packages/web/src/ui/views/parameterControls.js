@@ -141,6 +141,11 @@ const createInputRowFromDefinition = (type, paramDefinition, prevParameterValues
 
   subControls.forEach((control) => {
     control.onchange = () => {
+      // keep the slider and the number input in sync
+      if (subControls.length === 2) {
+        subControls[0].value = control.value
+        subControls[1].value = control.value
+      }
       if (rebuildSolid) {
         rebuildSolid(paramControls)
       }
@@ -307,6 +312,17 @@ const createInputControl = (definition, prevValue) => {
         control.setAttribute(property, definition[property])
       }
     }
+  }
+
+  // a slider also gets a number input, to enter an exact value
+  if (typeData.control === 'range') {
+    const numberControl = html`<input type='number' class='paramNumber' value=${controlValue} />`
+    numberControl.paramName = definition.name
+    numberControl.paramType = definition.type
+    if ('min' in definition) numberControl.setAttribute('min', definition.min)
+    if ('max' in definition) numberControl.setAttribute('max', definition.max)
+    if ('step' in definition) numberControl.setAttribute('step', definition.step)
+    return [control, numberControl]
   }
 
   return [control]

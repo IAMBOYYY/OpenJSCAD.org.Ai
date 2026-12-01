@@ -61,6 +61,17 @@ const createWrapper = (state, callbackToStream) => {
     // and add the editor
     editor = CodeMirror.fromTextArea(wrapper.firstChild, editorOptions)
 
+    // the keyboard of a phone should not change the code
+    const input = editor.getInputField()
+    input.setAttribute('autocapitalize', 'off')
+    input.setAttribute('autocorrect', 'off')
+    input.setAttribute('spellcheck', 'false')
+    input.setAttribute('autocomplete', 'off')
+
+    // a row of symbols, above the keyboard
+    const symbolRow = require('./symbolRow')(editor)
+    wrapper.appendChild(symbolRow)
+
     editor.on('change', (cm, change) => {
       if (suppressChange) return
       if (change.origin === 'setValue') return
@@ -162,6 +173,12 @@ const editorWrapper = (state, callbackToStream) => {
   if (state.activeTool === 'editor') {
     el.style.visibility = 'visible'
     el.focus()
+
+    // the appearance of the editor
+    const fontSize = state.design && state.design.editorFontSize ? state.design.editorFontSize : 14
+    el.style.setProperty('--editor-font-size', `${fontSize}px`)
+    editor.setOption('lineWrapping', !!(state.design && state.design.editorLineWrap))
+    editor.setOption('viewportMargin', 20)
 
     let compileShortcut = state.shortcuts.find((shortcut) => shortcut.args === 'reevaluate')
     if (!compileShortcut) compileShortcut = { args: 'Shift-Enter' }

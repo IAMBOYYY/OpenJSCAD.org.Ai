@@ -67,6 +67,8 @@ const makeJscad = async (targetElement, options) => {
   const paramsCallbacktoStream = callbackToObservable()
   // generic editor events handling
   const editorCallbackToStream = callbackToObservable()
+  // imperative commands, from buttons, shortcuts and the AI layer
+  const commands = require('./utils/commands')
 
   // all the sources of data
   const sources = {
@@ -83,7 +85,8 @@ const makeJscad = async (targetElement, options) => {
     i18n: i18n.source(),
     titleBar: titleBar.source(),
     fileDialog: fileDialog.source(),
-    dat: await dat.source()
+    dat: await dat.source(),
+    commands: commands.stream
   }
 
   // all the destinations of data

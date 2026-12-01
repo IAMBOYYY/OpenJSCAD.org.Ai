@@ -9,7 +9,7 @@ const designParameters = (state, paramsCallbacktoStream, i18n) => {
       Object.assign({}, parameterDefaults, parameterValues), parameterDefinitions, paramsCallbacktoStream.callback
     )
     return html`
-  <section id='params' style='visibility:${state.design.parameterDefinitions.length === 0 ? 'hidden' : 'visible'};color:${state.themes.themeSettings.secondaryTextColor}'>
+  <section id='params' class='${state.activeTool === 'params' ? 'open' : ''}' style='visibility:${state.design.parameterDefinitions.length === 0 ? 'hidden' : 'visible'};color:${state.themes.themeSettings.secondaryTextColor}'>
     <span id='paramsTable'>
       <table>
             ${controls}

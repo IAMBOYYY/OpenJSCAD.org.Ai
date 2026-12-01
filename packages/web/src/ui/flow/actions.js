@@ -2,6 +2,7 @@ const { editorApi } = require('../views/editor')
 const { showToast } = require('../views/toast')
 const projects = require('../../storage/projects')
 const projectActions = require('./projects')
+const most = require('most')
 
 const AUTO_RENDER_DELAY = 1500
 
@@ -87,7 +88,10 @@ const actions = ({ sources }) => {
     })
 
   // the project manager
-  const openProjects$ = sources.dom.select('#openProjectsBtn').events('click')
+  const openProjects$ = most.mergeArray([
+    sources.dom.select('#openProjectsBtn').events('click'),
+    sources.dom.select('#openProjectsBtnMore').events('click')
+  ])
     .tap(() => {
       const { openProjectManager } = require('../views/projectManager')
       openProjectManager()

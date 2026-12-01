@@ -1,6 +1,7 @@
 const { editorApi } = require('../views/editor')
 const { showToast } = require('../views/toast')
 const projects = require('../../storage/projects')
+const commands = require('../../utils/commands')
 
 /*
  * Project actions. Used by the project manager, the AI layer and the
@@ -81,6 +82,7 @@ const openProject = async (id) => {
     return undefined
   }
   projects.setCurrentId(project.id)
+  commands.send({ type: 'setProjectName', data: project.name })
   await waitFor(() => editorApi.isReady())
   editorApi.setCode(project.code)
   editorApi.setBaseline(project.code)
@@ -98,13 +100,17 @@ const createProject = async (name, code) => {
     paramValues: {}
   })
   projects.setCurrentId(project.id)
+  commands.send({ type: 'setProjectName', data: project.name })
   showToast(`Created ${project.name}`, 'success')
   return project
 }
 
 const renameProject = async (id, name) => {
   const project = await projects.renameProject(id, name)
-  if (project) showToast(`Renamed to ${project.name}`, 'success')
+  if (project) {
+    if (projects.getCurrentId() === id) commands.send({ type: 'setProjectName', data: project.name })
+    showToast(`Renamed to ${project.name}`, 'success')
+  }
   return project
 }
 

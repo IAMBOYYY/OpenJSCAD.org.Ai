@@ -6,6 +6,7 @@ const rendererStuff = require('@jscad/regl-renderer')
 const { pointerGestures } = require('../../most-gestures')
 const { prepareRender, drawCommands, cameras, entitiesFromSolids } = rendererStuff
 const perspectiveCamera = cameras.perspective
+const orthographicCamera = cameras.orthographic
 const orbitControls = rendererStuff.controls.orbit
 
 // params
@@ -23,6 +24,12 @@ let panDelta = [0, 0]
 let zoomDelta = 0
 let zoomToFit = false
 let updateView = true
+let projectionType = 'perspective'
+
+const cameraApi = () => {
+  if (projectionType === 'orthographic' && orthographicCamera) return orthographicCamera
+  return perspectiveCamera
+}
 
 const grid = { // command to draw the grid
   visuals: {
@@ -48,11 +55,35 @@ let prevEntities = []
 let prevSolids
 let prevColor = []
 
+// the latest state, used for the rendering options
+let viewerState
+
+const commands = require('../../utils/commands')
+
+// fit the model in the view, on request
+commands.stream
+  .filter((command) => command.type === 'fitView')
+  .forEach(() => {
+    zoomToFit = true
+    updateView = true
+  })
+
+const getPixelRatio = () => {
+  const deviceRatio = window.devicePixelRatio || 1
+  const state = viewerState || {}
+  const design = state.design || {}
+  if (design.sharpRendering) return deviceRatio
+  if (design.lowPowerMode) return Math.min(deviceRatio, 1)
+  return Math.min(deviceRatio, 1.5)
+}
+
 const viewer = (state, i18n) => {
   const el = html`<canvas id='renderTarget'> </canvas>`
 
+  viewerState = state
+
   if (!render) {
-    const options = setup(el)
+    const options = setup(el, state)
     if (options.error) return html`<b style="color:red; background:white; position:fixed; z-index:10; top:50%">${options.error}</b>`
     viewerOptions = options.viewerOptions
     camera = options.camera
@@ -66,7 +97,7 @@ const viewer = (state, i18n) => {
       .forEach((data) => {
         const ev = data.originalEvents[0]
         const { x, y } = data.delta
-        const shiftKey = (ev.shiftKey === true) || (ev.touches && ev.touches.length > 2)
+        const shiftKey = (ev.shiftKey === true) || (ev.touches && ev.touches.length > 1)
         if (shiftKey) {
           panDelta[0] += x
           panDelta[1] += y
@@ -123,6 +154,12 @@ const viewer = (state, i18n) => {
 
     // the heart of rendering, as themes, controls, etc change
     const updateAndRender = (timestamp) => {
+      // do not waste battery when the tab is hidden
+      if (typeof document !== 'undefined' && document.hidden) {
+        window.requestAnimationFrame(updateAndRender)
+        return
+      }
+
       doRotatePanZoom()
 
       if (updateView) {
@@ -131,7 +168,7 @@ const viewer = (state, i18n) => {
         updateView = controls.changed // for elasticity in rotate / zoom
 
         camera.position = updated.camera.position
-        perspectiveCamera.update(camera)
+        cameraApi().update(camera)
 
         resize(el)
         render(viewerOptions)
@@ -177,10 +214,18 @@ const viewer = (state, i18n) => {
     ].filter((x) => x !== undefined)
 
     // special camera commands
+    if (state.viewer.camera.projectionType && state.viewer.camera.projectionType !== projectionType) {
+      projectionType = state.viewer.camera.projectionType
+      const api = cameraApi()
+      camera = Object.assign({}, api.defaults)
+      camera.position = [150, -180, 233]
+      controls = Object.assign({}, orbitControls.defaults)
+      updateView = true
+    }
     if (state.viewer.camera.position !== '') {
       const adjustment = cameras.camera.toPresetView(state.viewer.camera.position, { camera })
       camera.position = adjustment.position
-      perspectiveCamera.update(camera)
+      cameraApi().update(camera)
 
       state.viewer.camera.position = ''
     }
@@ -196,7 +241,7 @@ const createContext = (canvas, contextAttributes) => {
   const get = (type) => {
     try {
       // NOTE: older browsers may return null from getContext()
-      const context = canvas.getContext(type)
+      const context = canvas.getContext(type, contextAttributes)
       return context ? { gl: context, type } : null
     } catch (e) {
       return null
@@ -210,13 +255,20 @@ const createContext = (canvas, contextAttributes) => {
   )
 }
 
-const setup = (element) => {
+const setup = (element, state) => {
   // prepare the camera
   let error
   const camera = Object.assign({}, perspectiveCamera.defaults)
   camera.position = [150, -180, 233]
 
-  const { gl, type } = createContext(element)
+  const lowPower = !!(state && state.design && state.design.lowPowerMode)
+  const contextAttributes = {
+    antialias: !lowPower,
+    // required to take screenshots of the canvas
+    preserveDrawingBuffer: true
+  }
+
+  const { gl, type } = createContext(element, contextAttributes)
 
   const viewerOptions = {
     glOptions: { gl },
@@ -240,7 +292,7 @@ const setup = (element) => {
 }
 
 const resize = (viewerElement) => {
-  const pixelRatio = window.devicePixelRatio || 1
+  const pixelRatio = getPixelRatio()
   const bounds = viewerElement.getBoundingClientRect()
 
   const width = (bounds.right - bounds.left) * pixelRatio
@@ -253,8 +305,9 @@ const resize = (viewerElement) => {
     viewerElement.width = width
     viewerElement.height = height
 
-    perspectiveCamera.setProjection(camera, camera, { width, height })
-    perspectiveCamera.update(camera, camera)
+    const api = cameraApi()
+    api.setProjection(camera, camera, { width, height })
+    api.update(camera, camera)
   }
 }
 

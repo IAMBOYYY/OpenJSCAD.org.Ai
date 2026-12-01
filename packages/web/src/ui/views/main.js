@@ -10,13 +10,18 @@ const dom = (state, i18n, paramsCallbacktoStream, editorCallbackToStream) => {
   const status = require('./status')(state, i18n)
   const help = require('./help')(state, i18n)
 
-  const io = require('./io')(state, i18n)
   const editor = require('./editor').editorWrapper(state, editorCallbackToStream, i18n)
   const toolBar = require('./toolbar')(state, i18n)
   const actionBar = require('./actionBar')(state, i18n)
+  const header = require('./header')(state, i18n)
+  const bottomBar = require('./bottomBar')(state, i18n)
+  const morePanel = require('./morePanel')(state, i18n)
+  const hud = require('./hud')(state)
 
   const viewer = require('./viewer')(state, i18n)
   const viewerControls = require('./viewerControls')(state, i18n)
+
+  const busy = !!(state.status && state.status.busy)
 
   if (state.themes && state.themes.themeSettings) {
     // set the global CSS variables (theme)
@@ -28,15 +33,7 @@ const dom = (state, i18n, paramsCallbacktoStream, editorCallbackToStream) => {
 
   const output = html`
   <div id='container'>
-    <div id='header'>
-      <span id='jscadName'>
-        <h3>JSCAD</h3>
-      </span>
-      <span id='designName'>
-        <h3>${state.design.name}</h3>
-      </span>
-      ${io}
-    </div>
+    ${header}
 
     ${toolBar}
     ${actionBar}
@@ -48,16 +45,25 @@ const dom = (state, i18n, paramsCallbacktoStream, editorCallbackToStream) => {
 
     <!--Viewer-->
     ${viewer}
+    ${hud}
+
+    <!-- cancel the render, while busy -->
+    <button id='cancelRenderBtn' class='cancelRender' style='visibility:${busy ? 'visible' : 'hidden'}' aria-label='cancel render'>
+      ${i18n.translate('cancel')}
+    </button>
 
     <!--Params-->
     ${parameters}
     <!-- Options Popup -->
     ${options}
+    <!-- More Popup -->
+    ${morePanel}
     <!-- Editor Popup -->
     ${state.activeTool === 'editor' ? editor : ''}
     <!-- Help Popup -->
     ${help}
 
+    ${bottomBar}
   </div>
   `
 
