@@ -1,0 +1,737 @@
+const { parse, resolveModel, help } = require('./commands')
+const { lastCodeBlock, scriptBlocks } = require('./codeBlock')
+const { findNamedFunction, spliceFunction, findFunction, extractFunctionNames } = require('./splice')
+const { prepareApply } = require('./apply')
+const { runPipeline } = require('./pipeline')
+const aiSettings = require('./settings')
+const aiClient = require('./client')
+const prompts = require('./prompts')
+const projects = require('../../storage/projects')
+
+/*
+ * The chat of the AI tab : the history, the commands and the requests to
+ * the providers.
+ */
+
+const histories = {}
+const undoStacks = {}
+const redoStacks = {}
+
+const projectKey = (projectId) => projectId || 'default'
+
+/* --- the history --- */
+
+const HISTORY_KEY = 'jscad-studio:chat'
+const MAX_MESSAGES = 50
+
+const storage = () => {
+  try {
+    return typeof window !== 'undefined' ? window.localStorage : undefined
+  } catch (e) {
+    return undefined
+  }
+}
+
+/*
+ * The history of a project : it is kept in memory and saved in the local
+ * storage, so that it survives a reload.
+ */
+const getHistory = (projectId) => {
+  const key = projectKey(projectId)
+  if (histories[key]) return histories[key]
+  let stored = []
+  const local = storage()
+  if (local) {
+    try {
+      const raw = local.getItem(`${HISTORY_KEY}:${key}`)
+      if (raw) {
+        const parsed = JSON.parse(raw)
+        if (Array.isArray(parsed)) stored = parsed
+      }
+    } catch (e) {
+      stored = []
+    }
+  }
+  histories[key] = stored
+  return histories[key]
+}
+
+const saveHistory = (projectId) => {
+  const key = projectKey(projectId)
+  const local = storage()
+  if (!local) return false
+  try {
+    const list = (histories[key] || []).slice(-MAX_MESSAGES)
+    local.setItem(`${HISTORY_KEY}:${key}`, JSON.stringify(list))
+    return true
+  } catch (e) {
+    return false
+  }
+}
+
+const addMessage = (projectId, message) => {
+  const key = projectKey(projectId)
+  if (!histories[key]) histories[key] = []
+  const entry = Object.assign({ id: `message-${Date.now()}-${Math.floor(Math.random() * 1000)}`, createdAt: new Date().toISOString() }, message)
+  histories[key].push(entry)
+  if (histories[key].length > MAX_MESSAGES) histories[key].shift()
+  saveHistory(key)
+  return entry
+}
+
+const updateMessage = (projectId, id, changes) => {
+  const list = histories[projectKey(projectId)] || []
+  const entry = list.find((message) => message.id === id)
+  if (!entry) return undefined
+  Object.assign(entry, changes)
+  return entry
+}
+
+const clearHistory = (projectId) => {
+  const key = projectKey(projectId)
+  histories[key] = []
+  saveHistory(key)
+}
+
+/* --- undo and redo of the AI applies --- */
+
+const pushUndo = (projectId, code) => {
+  const key = projectKey(projectId)
+  if (!undoStacks[key]) undoStacks[key] = []
+  undoStacks[key].push(code)
+  if (undoStacks[key].length > 20) undoStacks[key].shift()
+  redoStacks[key] = []
+}
+
+const popUndo = (projectId) => {
+  const key = projectKey(projectId)
+  const stack = undoStacks[key] || []
+  if (!stack.length) return undefined
+  const code = stack.pop()
+  if (!redoStacks[key]) redoStacks[key] = []
+  redoStacks[key].push(code)
+  return code
+}
+
+const popRedo = (projectId) => {
+  const key = projectKey(projectId)
+  const stack = redoStacks[key] || []
+  if (!stack.length) return undefined
+  const code = stack.pop()
+  if (!undoStacks[key]) undoStacks[key] = []
+  undoStacks[key].push(code)
+  return code
+}
+
+/* --- the providers --- */
+
+/*
+ * The aliases of all the providers : { alias: providerId }
+ */
+const getAliases = () => {
+  const aliases = {}
+  aiSettings.getProviders().forEach((provider) => {
+    if (provider.enabled === false) return
+    ;(provider.aliases || []).forEach((alias) => {
+      aliases[String(alias).toLowerCase()] = provider.id
+    })
+  })
+  return aliases
+}
+
+const getProvider = (id) => aiSettings.getProviders().find((provider) => provider.id === id)
+
+/*
+ * Send a request to a provider.
+ */
+const sendToProvider = async (options) => {
+  const { provider, model, messages, images, system, onToken, signal } = options
+  const settings = aiSettings.getSettings()
+  const apiKey = aiSettings.getApiKey(provider.id)
+  const result = await aiClient.chat({
+    provider,
+    apiKey,
+    model,
+    messages,
+    images,
+    system,
+    temperature: settings.ai.temperature,
+    maxTokens: settings.ai.maxTokens,
+    stream: settings.ai.stream,
+    onToken,
+    signal
+  })
+  return result
+}
+
+const MAX_CODE_CHARS = 12000
+
+/*
+ * The code which is sent to the model : the whole file when it is small
+ * enough, an outline of the functions when it is too long.
+ */
+const buildCodeContext = (code, message) => {
+  const source = typeof code === 'string' ? code : ''
+  if (!source) return ''
+  if (source.length <= MAX_CODE_CHARS) return source
+
+  const names = extractFunctionNames(source)
+  const text = String(message || '')
+  const relevant = names.filter((name) => new RegExp(`\\b${name}\\b`).test(text))
+
+  const parts = []
+  parts.push(`The file is too long (${source.length} characters), here is its outline:`)
+  parts.push(names.map((name) => `- ${name}`).join('\n'))
+
+  relevant.forEach((name) => {
+    const found = findFunction(source, name)
+    if (found) parts.push(`\n${found.declaration}`)
+  })
+
+  if (!relevant.length) {
+    parts.push(`\nThe beginning of the file:\n${source.slice(0, 4000)}`)
+  }
+
+  return parts.join('\n')
+}
+
+/*
+ * The messages which are sent to the model : the history, the code and the
+ * parameters of the current design.
+ */
+const buildMessages = (history, text, context) => {
+  const messages = []
+  const list = history.slice(-8)
+  // the last message of the user is added by the interface : do not repeat it
+  if (list.length && list[list.length - 1].role === 'user' && list[list.length - 1].content === text) {
+    list.pop()
+  }
+  list.forEach((message) => {
+    if (message.role !== 'user' && message.role !== 'assistant') return
+    if (!message.content) return
+    messages.push({ role: message.role, content: message.content })
+  })
+
+  const settings = aiSettings.getSettings()
+  if (settings.ai.includeCode) {
+    const code = buildCodeContext(context.getCode(), text)
+    if (code) {
+      messages.push({
+        role: 'user',
+        content: `This is the current JSCAD script:\n\`\`\`js\n${code}\n\`\`\``
+      })
+    }
+  }
+
+  const definitions = typeof context.getParamDefinitions === 'function' ? context.getParamDefinitions() : []
+  if (definitions && definitions.length) {
+    messages.push({
+      role: 'user',
+      content: `The parameter definitions: ${JSON.stringify(definitions)}`
+    })
+  }
+
+  const parameters = context.getParamValues()
+  if (parameters && Object.keys(parameters).length) {
+    messages.push({
+      role: 'user',
+      content: `The current parameter values are: ${JSON.stringify(parameters)}`
+    })
+  }
+
+  const lastError = typeof context.getLastError === 'function' ? context.getLastError() : ''
+  if (lastError) {
+    messages.push({
+      role: 'user',
+      content: `The last error was: ${lastError}`
+    })
+  }
+
+  messages.push({ role: 'user', content: text })
+  return messages
+}
+
+/*
+ * The model of a provider : the one of the user, or the default one.
+ */
+const resolveProviderModel = async (provider, model) => {
+  if (!model) {
+    return { model: provider.defaultModel || '', ambiguous: false, matches: [] }
+  }
+  const models = await require('./models').getModels(provider, aiSettings.getApiKey(provider.id)).catch(() => [])
+  const resolved = resolveModel(model, models)
+  if (resolved.exact) return { model: resolved.exact.id, ambiguous: false, matches: [resolved.exact] }
+  if (resolved.ambiguous) return { model: '', ambiguous: true, matches: resolved.matches }
+  return { model, ambiguous: false, matches: [] }
+}
+
+/*
+ * Apply the code of an answer.
+ *
+ * options: { force, render } - force applies the code even when the auto
+ * apply is off, render asks for a render of the new design.
+ */
+const applyCode = async (code, label, context, options) => {
+  const opts = options || {}
+  const projectId = context.getProjectId()
+  const currentCode = context.getCode()
+  const settings = aiSettings.getSettings()
+
+  const prepared = await prepareApply({
+    code,
+    currentCode,
+    autoFix: settings.ai.autoFix,
+    fix: async (broken, error) => {
+      const fixer = settings.ai.roles.fixer
+      const provider = getProvider(fixer.provider)
+      if (!provider) return undefined
+      const result = await sendToProvider({
+        provider,
+        model: fixer.model || provider.defaultModel,
+        system: prompts.FIXER_SYSTEM_PROMPT,
+        messages: [
+          { role: 'user', content: `The script fails with: ${error}\n\n\`\`\`js\n${broken}\n\`\`\`` }
+        ]
+      })
+      const block = lastCodeBlock(result.text)
+      return block ? block.code : undefined
+    }
+  })
+
+  if (!prepared.ok) {
+    context.showError(`The code does not run: ${prepared.error}`)
+    return false
+  }
+
+  const finalCode = prepared.code
+  context.showDiff(currentCode, finalCode)
+
+  if (!settings.ai.autoApply && !opts.force) {
+    context.showApplyButton(finalCode, label)
+    return true
+  }
+
+  // a snapshot, before the code is replaced
+  await projects.pushVersion(projectId, label || 'before AI', currentCode)
+  pushUndo(projectId, currentCode)
+
+  await context.setCode(finalCode)
+  if (opts.render !== false) context.render()
+  return true
+}
+
+/*
+ * A targeted edit : only one function is replaced.
+ * The answer may contain only that function, or the complete file : in both
+ * cases only the declaration of the function is taken.
+ */
+const tryTargetedEdit = (answer, currentCode, name) => {
+  if (!name) return undefined
+  const blocks = scriptBlocks(answer)
+  if (!blocks.length) return undefined
+  const block = blocks[blocks.length - 1]
+  const found = findFunction(block.code, name)
+  if (!found) return undefined
+  return {
+    name,
+    code: spliceFunction(currentCode, name, found.declaration)
+  }
+}
+
+/*
+ * Run a chat request.
+ */
+const runChat = async (parsed, context, options) => {
+  const opts = options || {}
+  const settings = aiSettings.getSettings()
+  const projectId = context.getProjectId()
+
+  const provider = getProvider(parsed.provider || settings.ai.defaultTarget)
+  if (!provider) {
+    context.showError(`Unknown provider: ${parsed.provider}`)
+    return
+  }
+  if (provider.enabled === false) {
+    context.showError(`${provider.name} is disabled`)
+    return
+  }
+
+  const resolved = await resolveProviderModel(provider, parsed.model)
+  if (resolved.ambiguous) {
+    context.askModel(resolved.matches, async (modelId) => {
+      await runChat(Object.assign({}, parsed, { model: modelId }), context, opts)
+    })
+    return
+  }
+
+  const history = getHistory(projectId)
+  const currentCode = context.getCode()
+  const target = findNamedFunction(parsed.text, currentCode)
+  const messages = buildMessages(history, parsed.text, context)
+  if (target) {
+    messages.push({
+      role: 'user',
+      content: `The user asks about the function ${target}. Return only that function, unchanged everywhere else.`
+    })
+  }
+  // the images are only sent to the providers which support them
+  const images = provider.vision ? (opts.images || context.getImages()) : []
+
+  const bubble = context.addAssistant({ provider: provider.id, model: resolved.model, text: '' })
+  context.setBusy(true)
+
+  try {
+    const result = await sendToProvider({
+      provider,
+      model: resolved.model,
+      messages,
+      images,
+      system: opts.system || prompts.getSystemPrompt(settings.ai),
+      onToken: (token) => {
+        const current = updateMessage(projectId, bubble.id, {})
+        const text = `${current ? current.text : ''}${token}`
+        updateMessage(projectId, bubble.id, { text })
+        context.updateAssistant(bubble.id, text)
+      },
+      signal: context.getSignal()
+    })
+
+    const text = result.text || context.getMessageText(bubble.id)
+    updateMessage(projectId, bubble.id, { text, usage: result.usage })
+    context.updateAssistant(bubble.id, text)
+
+    const targeted = tryTargetedEdit(text, currentCode, target)
+    const block = lastCodeBlock(text)
+    if (block && settings.ai.autoApply) {
+      const code = targeted ? targeted.code : block.code
+      await applyCode(code, `before AI: ${parsed.text.slice(0, 60)}`, context)
+    }
+  } catch (error) {
+    if (error.name === 'AbortError') {
+      context.updateAssistant(bubble.id, `${context.getMessageText(bubble.id)}\n[stopped]`)
+    } else {
+      context.updateAssistant(bubble.id, `${context.getMessageText(bubble.id)}\n[error: ${error.message}]`)
+      context.showError(error.message)
+    }
+  } finally {
+    context.setBusy(false)
+  }
+}
+
+/*
+ * Run a chain of segments : every segment receives the output of the
+ * previous one.
+ */
+const runChain = async (parsed, context) => {
+  const projectId = context.getProjectId()
+  const settings = aiSettings.getSettings()
+  let previous = ''
+  const images = context.getImages()
+
+  for (let index = 0; index < parsed.segments.length; index++) {
+    const segment = parsed.segments[index]
+    const provider = getProvider(segment.provider)
+    if (!provider) {
+      context.showError(`Unknown provider: ${segment.provider}`)
+      return
+    }
+    const resolved = await resolveProviderModel(provider, segment.model)
+    if (resolved.ambiguous) {
+      await new Promise((resolve) => {
+        context.askModel(resolved.matches, async (modelId) => {
+          segment.model = modelId
+          resolve()
+        })
+      })
+    }
+
+    let text = segment.text
+    if (previous) {
+      text = `${text}\n\nThe previous step of the chain answered:\n${previous}`
+    }
+
+    const history = getHistory(projectId)
+    const messages = buildMessages(history, text, context)
+    const bubble = context.addAssistant({ provider: provider.id, model: segment.model || resolved.model, text: '' })
+    context.setBusy(true)
+
+    try {
+      const result = await sendToProvider({
+        provider,
+        model: segment.model || resolved.model,
+        messages,
+        images: provider.vision ? images : [],
+        system: prompts.getSystemPrompt(settings.ai),
+        onToken: (token) => {
+          const current = updateMessage(projectId, bubble.id, {})
+          const text2 = `${current ? current.text : ''}${token}`
+          updateMessage(projectId, bubble.id, { text: text2 })
+          context.updateAssistant(bubble.id, text2)
+        },
+        signal: context.getSignal()
+      })
+      previous = result.text || context.getMessageText(bubble.id)
+      context.updateAssistant(bubble.id, previous)
+    } catch (error) {
+      context.showError(error.message)
+      context.setBusy(false)
+      return
+    }
+    context.setBusy(false)
+  }
+}
+
+/*
+ * Run the role pipeline.
+ */
+const runPipelineRequest = async (text, context) => {
+  const settings = aiSettings.getSettings()
+  const images = context.getImages()
+  const projectId = context.getProjectId()
+
+  const result = await runPipeline({
+    text,
+    images,
+    roles: settings.ai.roles,
+    getProvider,
+    runChat: async (options) => {
+      const provider = getProvider(options.provider)
+      if (!provider) throw new Error(`Unknown provider: ${options.provider}`)
+      const bubble = context.addAssistant({ provider: provider.id, model: options.model, text: '' })
+      context.setBusy(true)
+      try {
+        const response = await sendToProvider({
+          provider,
+          model: options.model,
+          messages: options.messages,
+          images: provider.vision ? options.images : [],
+          system: options.system,
+          onToken: (token) => {
+            const current = updateMessage(projectId, bubble.id, {})
+            const text2 = `${current ? current.text : ''}${token}`
+            updateMessage(projectId, bubble.id, { text: text2 })
+            context.updateAssistant(bubble.id, text2)
+          },
+          signal: context.getSignal()
+        })
+        context.updateAssistant(bubble.id, response.text)
+        return response.text
+      } finally {
+        context.setBusy(false)
+      }
+    }
+  })
+
+  if (result.code) {
+    await applyCode(result.code, `before AI: ${text.slice(0, 60)}`, context)
+  }
+}
+
+/*
+ * Execute a command of the chat.
+ */
+const executeCommand = async (command, args, context) => {
+  switch (command) {
+    case 'help':
+      context.showInfo(help(getAliases()).join('\n'))
+      return
+    case 'clear':
+      clearHistory(context.getProjectId())
+      context.reloadChat()
+      return
+    case 'render':
+      context.render()
+      return
+    case 'save':
+      await context.save()
+      return
+    case 'undo': {
+      const code = popUndo(context.getProjectId())
+      if (code === undefined) {
+        context.showInfo('Nothing to undo')
+        return
+      }
+      await context.setCode(code)
+      context.render()
+      return
+    }
+    case 'redo': {
+      const code = popRedo(context.getProjectId())
+      if (code === undefined) {
+        context.showInfo('Nothing to redo')
+        return
+      }
+      await context.setCode(code)
+      context.render()
+      return
+    }
+    case 'quality': {
+      const value = String(args || '').trim().toLowerCase()
+      if (!value) {
+        context.showInfo('Usage: /quality draft|medium|high|0.5')
+        return
+      }
+      context.setQuality(value)
+      return
+    }
+    case 'param': {
+      const text = String(args || '').trim()
+      const index = text.indexOf('=')
+      if (index < 1) {
+        context.showInfo('Usage: /param name=value')
+        return
+      }
+      const name = text.slice(0, index).trim()
+      const value = text.slice(index + 1).trim()
+      context.setParam(name, value)
+      return
+    }
+    case 'stop': {
+      if (typeof context.stop === 'function') context.stop()
+      else context.showInfo('Nothing is running')
+      return
+    }
+    case 'apply': {
+      const history = getHistory(context.getProjectId())
+      const last = history.slice().reverse().find((message) => message.role === 'assistant' && message.content)
+      const block = last ? lastCodeBlock(last.content) : undefined
+      if (!block) {
+        context.showError('There is no code to apply')
+        return
+      }
+      await applyCode(block.code, 'before AI', context, { force: true })
+      return
+    }
+    case 'diff': {
+      const projectId = context.getProjectId()
+      const versions = await projects.getVersions(projectId)
+      if (!versions.length) {
+        context.showInfo('There is no version to compare with')
+        return
+      }
+      const last = versions[versions.length - 1]
+      context.showDiff(last.code, context.getCode())
+      return
+    }
+    case 'model': {
+      const providers = aiSettings.getProviders().filter((provider) => provider.enabled)
+      const lines = providers.map((provider) => `${provider.id}: ${provider.defaultModel || '(no default model)'}`)
+      context.showInfo(lines.join('\n'))
+      if (typeof context.showModelList === 'function') {
+        context.showModelList(providers, (id) => {
+          aiSettings.updateAiSettings({ defaultTarget: id })
+          context.showInfo(`The default target is now ${id}`)
+        })
+      }
+      return
+    }
+    case 'fix': {
+      const code = context.getCode()
+      const error = context.getLastError()
+      if (!code) {
+        context.showError('There is no code to fix')
+        return
+      }
+      const settings = aiSettings.getSettings()
+      const fixer = settings.ai.roles.fixer
+      const provider = getProvider(fixer.provider)
+      if (!provider) {
+        context.showError('No fixer role is configured')
+        return
+      }
+      const bubble = context.addAssistant({ provider: provider.id, model: fixer.model || provider.defaultModel, text: '' })
+      context.setBusy(true)
+      try {
+        const result = await sendToProvider({
+          provider,
+          model: fixer.model || provider.defaultModel,
+          system: prompts.FIXER_SYSTEM_PROMPT,
+          messages: [{ role: 'user', content: `The error is: ${error || 'unknown'}\n\n\`\`\`js\n${code}\n\`\`\`` }]
+        })
+        context.updateAssistant(bubble.id, result.text)
+      } catch (error2) {
+        context.showError(error2.message)
+      } finally {
+        context.setBusy(false)
+      }
+      return
+    }
+    default:
+      context.showError(`Unknown command: /${command}`)
+  }
+}
+
+/*
+ * The entry point : handle the input of the user.
+ */
+const run = async (input, context) => {
+  const settings = aiSettings.getSettings()
+  const aliases = getAliases()
+  const parsed = parse(input, { aliases, defaultTarget: settings.ai.defaultTarget })
+
+  if (parsed.kind === 'error') {
+    context.showError(parsed.error, parsed.suggestions)
+    return parsed
+  }
+
+  if (parsed.kind === 'command') {
+    await executeCommand(parsed.command, parsed.args, context)
+    return parsed
+  }
+
+  if (parsed.kind === 'pipeline') {
+    await runPipelineRequest(parsed.text, context)
+    return parsed
+  }
+
+  if (parsed.kind === 'chat' && parsed.parallel) {
+    const favorites = (settings.ai.favorites || []).slice()
+    if (!favorites.length) {
+      context.showError('No favorite providers')
+      return parsed
+    }
+    // every answer is shown in its own bubble, with its own buttons
+    await Promise.all(favorites.map(async (providerId) => {
+      try {
+        await runChat(Object.assign({}, parsed, { provider: providerId }), context)
+      } catch (e) {
+        context.showError(`${providerId}: ${e.message}`)
+      }
+    }))
+    return parsed
+  }
+
+  if (parsed.kind === 'chain') {
+    await runChain(parsed, context)
+    return parsed
+  }
+
+  // the default target can be the role pipeline
+  if (parsed.kind === 'chat' && (parsed.provider === 'pipeline' || settings.ai.defaultTarget === 'pipeline')) {
+    await runPipelineRequest(parsed.text, context)
+    return parsed
+  }
+
+  await runChat(parsed, context)
+  return parsed
+}
+
+module.exports = {
+  run,
+  runChat,
+  runChain,
+  runPipelineRequest,
+  executeCommand,
+  applyCode,
+  getHistory,
+  addMessage,
+  updateMessage,
+  clearHistory,
+  getAliases,
+  getProvider,
+  sendToProvider,
+  buildMessages,
+  pushUndo,
+  popUndo,
+  popRedo
+}

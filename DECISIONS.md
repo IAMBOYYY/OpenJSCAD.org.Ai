@@ -35,6 +35,14 @@ Ambiguities resolved by taking the simplest workable option.
 - Command parsing is a pure function in `src/ai/commands.js`, unit tested with ava.
 - Chains are split on `/alias` tokens found at segment starts; quoted segments are preserved verbatim.
 - Dry run uses the existing worker with `_quality` 0.35 and an 8 s timeout implemented in `src/ai/apply.js` (the worker is re-created for the dry run so the visible design is untouched).
+- The chat history lives in `src/ai/chat.js`, keyed by project id, and is mirrored in `localStorage` (`jscad-studio:chat:<projectId>`, 50 messages) so a reload does not lose the conversation.
+- The role pipeline (`src/ai/pipeline.js`) receives its provider calls through an injected `runChat` function, so it can be unit tested without a network and without a DOM.
+- Targeted edits: when the message names an existing function, the model is asked for that function only; the answer is parsed with `findFunction` and only the declaration of that function is spliced into the file. When the model answers with the complete file anyway, the same extraction is used, so the file is never corrupted. If no function can be extracted, the complete code block replaces the file.
+- Images are only attached to providers whose `vision` flag is set; the provider seed lists which ones support images.
+- The code sent to the model is capped at 12 000 characters: above that, an outline of the function names (plus the functions named in the message) is sent instead.
+- The "default target" can be a single provider or `pipeline`; `/model` lists the providers and lets the user change it.
+- The chat UI lives outside the morphed application tree (`src/ui/views/chat.js` is mounted in the AI panel, which is appended to `document.body`), so the streaming text does not trigger a re-render of the whole app.
+- GitHub Models was removed from the provider seed: the service was retired (announced for July 30, 2026), so the endpoint no longer exists.
 
 ## Phase 6
 - Image downscaling math lives in `src/ai/image.js` as a pure function (dimensions + quality), the canvas work is in the DOM layer.

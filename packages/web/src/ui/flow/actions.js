@@ -15,7 +15,8 @@ const studio = {
   save: async () => false,
   saveAndRender: async () => false,
   setQuality: () => false,
-  getQuality: () => 1
+  getQuality: () => 1,
+  getState: () => undefined
 }
 
 const actions = ({ sources }) => {
@@ -71,6 +72,7 @@ const actions = ({ sources }) => {
   studio.render = render
   studio.save = save
   studio.saveAndRender = saveAndRender
+  studio.getState = () => latestState
 
   // the editor uses this to persist the project before rendering
   editorApi.setSaveHandler(persist)

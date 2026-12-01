@@ -71,7 +71,10 @@ Files:
 - `packages/web/src/ai/pipeline.js` (new) — role pipeline (Vision/Analyst, Planner, Coder, Reviewer).
 - `packages/web/src/ai/apply.js` (new) — safe apply loop (dry run in worker, auto-fix retries, snapshots).
 - `packages/web/src/ai/prompts.js` (new) — Appendix B/C prompts.
+- `packages/web/src/ai/chat.js` (new) — chat state, history per project, command execution, provider calls.
+- `packages/web/src/ai/image.js` (new, pure) — image downscale math + canvas compression.
 - `packages/web/src/ui/views/chat.js` (new) — chat UI, chips, attachments, token estimate.
+Done: parser, code blocks, splice, pipeline, apply loop, prompts, chat module, chat UI (bubbles, streaming, Apply/Apply+Render/Diff/Copy, chips, attachments, token estimates, per-project history).
 Risks: dry-run needs a second worker instance; keep timeout 8 s and `_quality` 0.35.
 
 ## Phase 6 — Extra features

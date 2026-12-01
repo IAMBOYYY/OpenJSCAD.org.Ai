@@ -53,9 +53,9 @@ let activeTab = 'chat'
 
 const renderChat = () => {
   content.innerHTML = ''
-  const placeholder = create('div', 'aiPlaceholder')
-  placeholder.textContent = 'The chat is available in the next step of the studio. Configure a provider first.'
-  content.appendChild(placeholder)
+  const chat = require('./chat')
+  content.appendChild(chat.view)
+  chat.render()
 }
 
 const providerCard = (provider) => {
@@ -364,6 +364,11 @@ const renderSettings = () => {
 
   const providers = aiSettings.getProviders().filter((provider) => provider.enabled)
   const target = create('select', 'aiInput')
+  const pipelineOption = document.createElement('option')
+  pipelineOption.value = 'pipeline'
+  pipelineOption.textContent = 'the role pipeline'
+  if (ai.defaultTarget === 'pipeline') pipelineOption.selected = true
+  target.appendChild(pipelineOption)
   providers.forEach((provider) => {
     const option = document.createElement('option')
     option.value = provider.id
