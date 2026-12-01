@@ -1,51 +1,43 @@
 /*
  * Project storage.
  *
- * Phase 1 : a single project, kept in local storage.
- * Phase 2 : replaces this implementation with IndexedDB (local storage fallback),
- *           multiple projects, version history and drafts.
- *
- * The interface is stable, so that the UI does not have to change.
+ * IndexedDB is used when available, local storage is the fallback.
+ * A project is: { id, name, code, paramValues, createdAt, updatedAt, versions[] }
+ * A version is: { id, label, code, createdAt }
  */
 
-const PROJECTS_KEY = 'jscad-studio:projects'
-const CURRENT_KEY = 'jscad-studio:current'
-const DRAFT_KEY = 'jscad-studio:draft'
+const idb = require('./idb')
+
+const DB_NAME = 'jscad-studio'
+const DB_VERSION = 1
+const PROJECT_STORE = 'projects'
+const KV_STORE = 'kv'
+const LOCAL_KEY = 'jscad-studio:data'
+const MAX_VERSIONS = 50
+
+const CURRENT_KEY = 'currentProjectId'
+const DRAFT_KEY = 'draft'
+
+let db = null
+let useLocalStorage = false
+let currentId = null
+let projectsCache = []
 
 const now = () => new Date().toISOString()
 
-const readJson = (key, fallback) => {
-  try {
-    const raw = window.localStorage.getItem(key)
-    if (!raw) return fallback
-    return JSON.parse(raw)
-  } catch (e) {
-    return fallback
-  }
-}
+const makeId = (prefix) => `${prefix}-${Date.now()}-${Math.floor(Math.random() * 100000)}`
 
-const writeJson = (key, data) => {
-  try {
-    window.localStorage.setItem(key, JSON.stringify(data))
-    return true
-  } catch (e) {
-    console.warn('unable to write to local storage', e)
-    return false
-  }
-}
-
-const remove = (key) => {
-  try {
-    window.localStorage.removeItem(key)
-  } catch (e) {
-    console.warn('unable to remove from local storage', e)
-  }
-}
+const makeVersion = (label, code) => ({
+  id: makeId('version'),
+  label: label || 'manual save',
+  code: code || '',
+  createdAt: now()
+})
 
 const makeProject = (data) => {
   const source = data || {}
   return {
-    id: source.id || 'current',
+    id: source.id || makeId('project'),
     name: source.name || 'Untitled',
     code: source.code || '',
     paramValues: source.paramValues || {},
@@ -55,14 +47,76 @@ const makeProject = (data) => {
   }
 }
 
-const listProjects = async () => {
-  const projects = readJson(PROJECTS_KEY, [])
-  if (!projects.length) {
-    const project = makeProject({ id: 'current', name: 'Untitled' })
-    writeJson(PROJECTS_KEY, [project])
-    return [project]
+/* --- local storage fallback --- */
+
+const readLocal = () => {
+  try {
+    const raw = window.localStorage.getItem(LOCAL_KEY)
+    if (!raw) return { projects: [], currentId: undefined, draft: undefined }
+    const data = JSON.parse(raw)
+    return {
+      projects: data.projects || [],
+      currentId: data.currentId,
+      draft: data.draft
+    }
+  } catch (e) {
+    return { projects: [], currentId: undefined, draft: undefined }
   }
-  return projects
+}
+
+const writeLocal = (data) => {
+  try {
+    window.localStorage.setItem(LOCAL_KEY, JSON.stringify(data))
+    return true
+  } catch (e) {
+    console.warn('unable to write the project data', e)
+    return false
+  }
+}
+
+const updateLocal = (changes) => {
+  const data = readLocal()
+  const updated = Object.assign({}, data, changes)
+  writeLocal(updated)
+  return updated
+}
+
+/* --- initialisation --- */
+
+const init = async () => {
+  if (db || useLocalStorage) return useLocalStorage ? 'localStorage' : 'indexedDB'
+  try {
+    db = await idb.openDatabase(DB_NAME, DB_VERSION, (database) => {
+      if (!database.objectStoreNames.contains(PROJECT_STORE)) {
+        database.createObjectStore(PROJECT_STORE, { keyPath: 'id' })
+      }
+      if (!database.objectStoreNames.contains(KV_STORE)) {
+        database.createObjectStore(KV_STORE)
+      }
+    })
+  } catch (e) {
+    console.warn('IndexedDB is not available, using local storage', e)
+    useLocalStorage = true
+    currentId = readLocal().currentId || null
+    projectsCache = readLocal().projects
+    return 'localStorage'
+  }
+  const stored = await idb.get(db, KV_STORE, CURRENT_KEY)
+  currentId = stored || null
+  projectsCache = await idb.getAll(db, PROJECT_STORE)
+  return 'indexedDB'
+}
+
+/* --- projects --- */
+
+const listProjects = async () => {
+  if (!db && !useLocalStorage) await init()
+  if (useLocalStorage) {
+    projectsCache = readLocal().projects
+  } else {
+    projectsCache = await idb.getAll(db, PROJECT_STORE)
+  }
+  return projectsCache.slice().sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1))
 }
 
 const getProject = async (id) => {
@@ -71,34 +125,44 @@ const getProject = async (id) => {
 }
 
 const saveProject = async (project) => {
-  const projects = await listProjects()
+  if (!db && !useLocalStorage) await init()
   const updated = Object.assign({}, project, { updatedAt: now() })
-  const index = projects.findIndex((item) => item.id === updated.id)
-  if (index > -1) {
-    projects[index] = updated
-  } else {
-    projects.push(updated)
+  if (!updated.id) updated.id = makeId('project')
+  if (useLocalStorage) {
+    const data = readLocal()
+    const projects = data.projects.slice()
+    const index = projects.findIndex((item) => item.id === updated.id)
+    if (index > -1) projects[index] = updated
+    else projects.push(updated)
+    writeLocal(Object.assign({}, data, { projects }))
+    projectsCache = projects
+    return updated
   }
-  writeJson(PROJECTS_KEY, projects)
+  await idb.put(db, PROJECT_STORE, updated)
+  const index = projectsCache.findIndex((item) => item.id === updated.id)
+  if (index > -1) projectsCache[index] = updated
+  else projectsCache.push(updated)
   return updated
 }
 
 const createProject = async (data) => {
-  const projects = await listProjects()
-  const project = makeProject(Object.assign({}, data, {
-    id: `project-${Date.now()}`,
-    createdAt: now()
-  }))
-  projects.push(project)
-  writeJson(PROJECTS_KEY, projects)
+  const project = makeProject(data)
+  await saveProject(project)
   return project
 }
 
 const deleteProject = async (id) => {
-  const projects = await listProjects()
-  const remaining = projects.filter((project) => project.id !== id)
-  writeJson(PROJECTS_KEY, remaining)
-  return remaining
+  if (!db && !useLocalStorage) await init()
+  if (useLocalStorage) {
+    const data = readLocal()
+    const projects = data.projects.filter((project) => project.id !== id)
+    writeLocal(Object.assign({}, data, { projects }))
+    projectsCache = projects
+    return projects
+  }
+  await idb.remove(db, PROJECT_STORE, id)
+  projectsCache = projectsCache.filter((project) => project.id !== id)
+  return projectsCache
 }
 
 const renameProject = async (id, name) => {
@@ -110,21 +174,84 @@ const renameProject = async (id, name) => {
 const duplicateProject = async (id) => {
   const project = await getProject(id)
   if (!project) return undefined
-  return createProject(Object.assign({}, project, {
-    id: undefined,
-    name: `${project.name} (copy)`
-  }))
+  const copy = makeProject({
+    name: `${project.name} (copy)`,
+    code: project.code,
+    paramValues: project.paramValues
+  })
+  await saveProject(copy)
+  return copy
 }
 
-const getCurrentId = () => readJson(CURRENT_KEY, 'current')
+/* --- versions --- */
 
-const setCurrentId = (id) => writeJson(CURRENT_KEY, id)
+const pushVersion = async (id, label, code) => {
+  const project = await getProject(id)
+  if (!project) return undefined
+  const versions = (project.versions || []).concat([makeVersion(label, code)])
+  const capped = versions.slice(Math.max(0, versions.length - MAX_VERSIONS))
+  return saveProject(Object.assign({}, project, { versions: capped }))
+}
 
-const getDraft = async () => readJson(DRAFT_KEY, undefined)
+const getVersions = async (id) => {
+  const project = await getProject(id)
+  return (project && project.versions) || []
+}
 
-const saveDraft = async (data) => writeJson(DRAFT_KEY, Object.assign({}, data, { updatedAt: now() }))
+const restoreVersion = async (id, versionId) => {
+  const project = await getProject(id)
+  if (!project) return undefined
+  const version = (project.versions || []).find((item) => item.id === versionId)
+  if (!version) return undefined
+  return saveProject(Object.assign({}, project, { code: version.code }))
+}
 
-const clearDraft = async () => remove(DRAFT_KEY)
+/* --- current project --- */
+
+const getCurrentId = () => currentId
+
+const setCurrentId = (id) => {
+  currentId = id
+  if (!db && !useLocalStorage) {
+    init().then(() => {
+      if (useLocalStorage) updateLocal({ currentId: id })
+      else idb.put(db, KV_STORE, id, CURRENT_KEY).catch(() => {})
+    })
+    return
+  }
+  if (useLocalStorage) updateLocal({ currentId: id })
+  else idb.put(db, KV_STORE, id, CURRENT_KEY).catch(() => {})
+}
+
+const getCurrentProject = async () => {
+  const id = getCurrentId()
+  if (!id) return undefined
+  return getProject(id)
+}
+
+/* --- draft (crash protection) --- */
+
+const getDraft = async () => {
+  if (!db && !useLocalStorage) await init()
+  if (useLocalStorage) return readLocal().draft
+  return idb.get(db, KV_STORE, DRAFT_KEY)
+}
+
+const saveDraft = async (data) => {
+  if (!db && !useLocalStorage) await init()
+  const draft = Object.assign({}, data, { updatedAt: now() })
+  if (useLocalStorage) updateLocal({ draft })
+  else await idb.put(db, KV_STORE, draft, DRAFT_KEY)
+  return draft
+}
+
+const clearDraft = async () => {
+  if (!db && !useLocalStorage) await init()
+  if (useLocalStorage) updateLocal({ draft: undefined })
+  else await idb.remove(db, KV_STORE, DRAFT_KEY)
+}
+
+/* --- storage persistence --- */
 
 const requestPersistence = async () => {
   if (!navigator.storage || !navigator.storage.persist) return false
@@ -145,6 +272,7 @@ const isPersistent = async () => {
 }
 
 module.exports = {
+  init,
   listProjects,
   getProject,
   saveProject,
@@ -152,8 +280,12 @@ module.exports = {
   deleteProject,
   renameProject,
   duplicateProject,
+  pushVersion,
+  getVersions,
+  restoreVersion,
   getCurrentId,
   setCurrentId,
+  getCurrentProject,
   getDraft,
   saveDraft,
   clearDraft,

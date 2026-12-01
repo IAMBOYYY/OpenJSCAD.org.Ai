@@ -534,3 +534,207 @@ input.error::placeholder { /* Chrome, Firefox, Opera, Safari 10.1+ */
 .toast.error {
   background-color: rgba(155, 44, 44, 0.94);
 }
+
+.toastAction {
+  margin-left: 8px;
+  padding: 4px 10px;
+  min-height: 32px;
+  opacity: 1;
+  border-radius: 6px;
+  color: #ffffff;
+  background-color: rgba(0, 0, 0, 0.25);
+  border: 1px solid rgba(255, 255, 255, 0.5);
+}
+
+/* --- bottom sheets --- */
+.sheet {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 50;
+  display: none;
+}
+
+.sheet.open {
+  display: block;
+}
+
+.sheetBackdrop {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background-color: rgba(0, 0, 0, 0.35);
+}
+
+.sheetPanel {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 70%;
+  display: flex;
+  flex-direction: column;
+  background-color: #fbfbfb;
+  color: #222222;
+  border-radius: 16px 16px 0 0;
+  box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.25);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.sheetHandle {
+  height: 26px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: none;
+  cursor: grab;
+}
+
+.sheetHandle::before {
+  content: '';
+  width: 44px;
+  height: 4px;
+  border-radius: 2px;
+  background-color: #b9b9b9;
+}
+
+.sheetHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0px 12px 4px 12px;
+  border-bottom: 1px solid #e0e0e0;
+}
+
+.sheetHeader h3 {
+  margin: 0px;
+  font-size: 1.05em;
+}
+
+.sheetClose {
+  min-width: 44px;
+  min-height: 44px;
+  font-size: 18px;
+  opacity: 1;
+}
+
+.sheetContent {
+  flex: 1;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding: 10px 12px 20px 12px;
+}
+
+.sheetActions,
+.projectButtons,
+.versionButtons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.sheetActions button,
+.projectButtons button,
+.versionButtons button {
+  min-height: 44px;
+  opacity: 1;
+  border-radius: 8px;
+  background-color: #ffffff;
+}
+
+.sheetActions .primaryButton,
+.projectButtons .primaryButton,
+.versionButtons .primaryButton {
+  background-color: #1976d2;
+  color: #ffffff;
+  border-color: #1976d2;
+}
+
+.sheetActions .dangerButton,
+.projectButtons .dangerButton {
+  background-color: #ffffff;
+  color: #b3261e;
+  border-color: #b3261e;
+}
+
+.projectItem,
+.versionItem {
+  border: 1px solid #e0e0e0;
+  border-radius: 10px;
+  padding: 10px;
+  margin-bottom: 10px;
+  background-color: #ffffff;
+}
+
+.projectItem.current {
+  border-color: #1976d2;
+}
+
+.projectTitle,
+.versionTitle {
+  font-weight: bold;
+  font-size: 1.05em;
+}
+
+.projectInfo,
+.versionInfo {
+  font-size: 0.85em;
+  color: #666666;
+  margin-bottom: 8px;
+}
+
+.projectRenameInput {
+  width: 100%;
+  min-height: 40px;
+  font-size: 16px;
+  padding: 4px 8px;
+}
+
+/* --- diff --- */
+.diffContainer {
+  margin-top: 8px;
+  max-height: 320px;
+  overflow: auto;
+  border: 1px solid #e0e0e0;
+  border-radius: 8px;
+  background-color: #ffffff;
+  font-family: monospace;
+  font-size: 12px;
+}
+
+.diffInfo {
+  padding: 4px 8px;
+  font-size: 12px;
+  color: #666666;
+}
+
+.diffLine {
+  display: flex;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.diffMarker {
+  width: 16px;
+  flex: 0 0 16px;
+  text-align: center;
+  user-select: none;
+}
+
+.diffLine.add {
+  background-color: #e6ffed;
+}
+
+.diffLine.remove {
+  background-color: #ffeef0;
+}
+
+.diffText {
+  padding-right: 8px;
+}

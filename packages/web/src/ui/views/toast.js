@@ -31,4 +31,26 @@ const showToast = (message, type) => {
   return toast
 }
 
-module.exports = { showToast }
+/*
+ * Show a message with a single action, for example to restore a draft.
+ * @param {String} message the text to display
+ * @param {String} label the label of the action
+ * @param {Function} onClick the action
+ */
+const showToastWithAction = (message, label, onClick) => {
+  const el = ensureContainer()
+  const button = html`<button type='button' class='toastAction'>${label}</button>`
+  const toast = html`<div class='toast info'>${message} ${button}</div>`
+  el.appendChild(toast)
+  button.onclick = () => {
+    if (toast.parentNode) toast.parentNode.removeChild(toast)
+    if (typeof onClick === 'function') onClick()
+  }
+  if (currentTimer) clearTimeout(currentTimer)
+  currentTimer = setTimeout(() => {
+    if (toast.parentNode) toast.parentNode.removeChild(toast)
+  }, 10000)
+  return toast
+}
+
+module.exports = { showToast, showToastWithAction }

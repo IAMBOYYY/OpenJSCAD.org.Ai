@@ -122,8 +122,16 @@ const makeJscad = async (targetElement, options) => {
   //setTimeout(() => { document.getElementById('toggleGrid').click() }, 200)
   //setTimeout(() => { document.getElementById('toggleAutoZoom').click() }, 200)
 
-  // click on an example for the initial view
-  setTimeout(() => { document.getElementById('example1-1').click() }, 200)
+  // open the last project, or create the starter project
+  setTimeout(async () => {
+    try {
+      const projectActions = require('./ui/flow/projects')
+      await projectActions.initializeProjects()
+      await projectActions.offerDraftRestore()
+    } catch (e) {
+      console.warn('unable to open the last project', e)
+    }
+  }, 200)
 
   // we return a function to allow setting/modifying params
   const mainParams = callbackToObservable()

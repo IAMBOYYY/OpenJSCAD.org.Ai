@@ -1,6 +1,7 @@
 const { editorApi } = require('../views/editor')
 const { showToast } = require('../views/toast')
 const projects = require('../../storage/projects')
+const projectActions = require('./projects')
 
 const AUTO_RENDER_DELAY = 1500
 
@@ -29,7 +30,12 @@ const actions = ({ sources }) => {
   // persist the current code, as part of the current project
   const persist = async (code) => {
     const design = currentDesign()
-    const currentId = projects.getCurrentId()
+    let currentId = projects.getCurrentId()
+    if (!currentId) {
+      const created = await projects.createProject({ name: 'Untitled', code: '', paramValues: {} })
+      currentId = created.id
+      projects.setCurrentId(currentId)
+    }
     const project = await projects.getProject(currentId)
     const updated = Object.assign({}, project || {}, {
       id: currentId,
@@ -38,6 +44,7 @@ const actions = ({ sources }) => {
       paramValues: design.parameterValues || {}
     })
     await projects.saveProject(updated)
+    await projects.pushVersion(currentId, 'manual save', code)
     showToast('Saved', 'success')
     return updated
   }
@@ -79,6 +86,16 @@ const actions = ({ sources }) => {
       saveAndRender()
     })
 
+  // the project manager
+  const openProjects$ = sources.dom.select('#openProjectsBtn').events('click')
+    .tap(() => {
+      const { openProjectManager } = require('../views/projectManager')
+      openProjectManager()
+    })
+
+  // keep a draft of the work, in case of a crash
+  projectActions.startDraftAutosave(() => latestState)
+
   // auto render, after typing has stopped (disabled by default)
   editorApi.onChange(() => {
     if (!latestState || !latestState.design || !latestState.design.autoRenderAfterTyping) return
@@ -119,7 +136,8 @@ const actions = ({ sources }) => {
 
   return {
     renderRequested$,
-    saveRequested$
+    saveRequested$,
+    openProjects$
   }
 }
 

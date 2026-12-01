@@ -66,6 +66,7 @@
   "auto render after typing stops":"Auto render after typing stops",
   "render the current code":"Render the current code",
   "save the project and render":"Save the project and render",
+  "projects":"Projects",
 
   "always":"Always"
 }
