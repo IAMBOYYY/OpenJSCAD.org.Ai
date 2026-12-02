@@ -135,7 +135,7 @@ Requirements:
 - Show a one-time notice: "Keys stay in your browser. With the proxy enabled, requests pass through your own Vercel function without being stored."
 
 ### 5.3 Vercel proxy (needed because many APIs block browser CORS)
-Create `api/proxy.js` at the **repo root** (Vercel Edge function; verify the current Vercel Edge/streaming syntax in the docs). Behavior:
+Create `api/proxy.mjs` at the **repo root** (Vercel Edge function; verify the current Vercel Edge/streaming syntax in the docs). Behavior:
 - Client sends `POST /api/proxy` with headers `x-target-url` (full provider URL) and the provider's own auth headers; body is forwarded as-is; response is **streamed back** unchanged.
 - **Strict allowlist** of hostnames built from `providers.json` (+ a `PROXY_EXTRA_HOSTS` env var for custom hosts). Reject everything else with 403 (prevents SSRF and open proxy abuse). Block private IP ranges and `localhost`. Only allow `https`.
 - Strip cookies/forwarding headers, no logging of bodies or auth headers, size limit, 60 s+ timeout, CORS only for own origin.

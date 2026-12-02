@@ -1,6 +1,6 @@
 /*
  * The proxy: many providers block direct calls from the browser (CORS).
- * The proxy is a small function of our own (see api/proxy.js), which
+ * The proxy is a small function of our own (see api/proxy.mjs), which
  * forwards the request to the provider.
  */
 

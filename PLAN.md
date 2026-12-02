@@ -59,7 +59,7 @@ Files:
 - `packages/web/src/ai/proxy.js` (new) — proxy mode handling (`never`/`auto`/`always`).
 - `packages/web/src/ui/views/ai.js` (new) — Chat/Providers/Settings sub-tabs.
 - `packages/web/src/ui/flow/ai.js` (new) — AI actions.
-- `api/proxy.js` (repo root, new) — Vercel Edge function with strict allowlist.
+- `api/proxy.mjs` (repo root, new) — Vercel Edge function with strict allowlist.
 Risks: CORS; provider base URLs must be verified against current docs; keys never logged.
 
 ## Phase 5 — AI chat, slash commands, collaboration

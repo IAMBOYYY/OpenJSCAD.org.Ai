@@ -4,11 +4,6 @@
   "buildCommand": "npm run build:vercel",
   "installCommand": "npm install",
   "outputDirectory": "packages/web/public",
-  "functions": {
-    "api/proxy.js": {
-      "runtime": "edge"
-    }
-  },
   "headers": [
     {
       "source": "/dist/(.*)",

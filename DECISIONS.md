@@ -28,7 +28,7 @@ Ambiguities resolved by taking the simplest workable option.
 ## Phase 4
 - Provider data lives in `src/ai/providers.json`; user providers are merged on top at runtime and can be imported/exported.
 - Base URLs, key URLs and free-tier notes follow the seed table in Appendix A. They are user-visible labels ("free tier (limits apply)") and are not treated as guarantees.
-- The Vercel proxy is a Node-style Edge function at `api/proxy.js` using the Web `Request`/`Response` API and `export const config = { runtime: 'edge' }`.
+- The Vercel proxy is a Node-style Edge function at `api/proxy.mjs` using the Web `Request`/`Response` API and `export const config = { runtime: 'edge' }`.
 - Proxy allowlist is built from provider base URLs plus `PROXY_EXTRA_HOSTS`; private/loopback IPs and non-HTTPS schemes are rejected.
 
 ## Phase 5
@@ -59,7 +59,8 @@ Ambiguities resolved by taking the simplest workable option.
 ## Phase 7
 - `build:vercel` runs the monorepo postinstall (examples + starter), builds `packages/web`, then copies the static output into `packages/web/public`.
 - `vercel.json` sets `outputDirectory: packages/web/public`, `installCommand: npm install`, `buildCommand: npm run build:vercel`.
-- The Edge function stays at the root of the repository (`api/proxy.js`), so the root directory of the Vercel project must be the repository root.
+- The Edge function stays at the root of the repository (`api/proxy.mjs`), so the root directory of the Vercel project must be the repository root.
+- The Edge runtime is selected by `export const config = { runtime: 'edge' }` in the function itself: `vercel.json` cannot set it, because the `functions.runtime` values must be a builder package with a version (e.g. `vercel-php@0.5.2`) and there is no official Edge builder package. The file is `.mjs`, because the repository root is CommonJS and Vercel needs the `.mjs` extension for an ES module function.
 - The catch all rewrite excludes `/api/`, and the static files are served before the rewrites, so `/sw.js` and `/manifest.webmanifest` are not rewritten.
 - The Node version is pinned to 24.x in `engines`, which Vercel reads.
 - The build was not executed (the installation and the execution are forbidden), so `DEPLOY.md` and `TESTING.md` describe the exact commands to run instead.

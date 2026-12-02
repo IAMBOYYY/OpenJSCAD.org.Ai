@@ -34,7 +34,7 @@ defaults: only the Root Directory has to be checked in the dashboard.
 
 ### Why the root directory
 
-`api/proxy.js` is an Edge Function at the root of the repository. Vercel only
+`api/proxy.mjs` is an Edge Function at the root of the repository. Vercel only
 serves the functions of the root directory, so the repository root must be the
 project root.
 
@@ -49,7 +49,7 @@ browser. The proxy only forwards the request.
 
 ## The proxy
 
-`api/proxy.js` is an Edge Function (`export const config = { runtime: 'edge' }`).
+`api/proxy.mjs` is an Edge Function (`export const config = { runtime: 'edge' }`).
 
 - the target URL is sent in the `x-target-url` header;
 - only `https` is allowed;
