@@ -61,7 +61,7 @@ Ambiguities resolved by taking the simplest workable option.
 - `vercel.json` sets `outputDirectory: packages/web/public`, `installCommand: npm install`, `buildCommand: npm run build:vercel`.
 - The Edge function stays at the root of the repository (`api/proxy.js`), so the root directory of the Vercel project must be the repository root.
 - The catch all rewrite excludes `/api/`, and the static files are served before the rewrites, so `/sw.js` and `/manifest.webmanifest` are not rewritten.
-- The Node version is pinned to 18.x in `engines`, which Vercel reads.
+- The Node version is pinned to 24.x in `engines`, which Vercel reads.
 - The build was not executed (the installation and the execution are forbidden), so `DEPLOY.md` and `TESTING.md` describe the exact commands to run instead.
 
 ## Keys and secrets

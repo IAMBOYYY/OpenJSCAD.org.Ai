@@ -27,7 +27,7 @@ Everything is built by `npm run build:vercel`, at the root of the repository.
 | Install Command | `npm install` |
 | Build Command | `npm run build:vercel` |
 | Output Directory | `packages/web/public` |
-| Node.js Version | **18.x** (also set in `package.json`, `engines`) |
+| Node.js Version | **24.x** (also set in `package.json`, `engines`) |
 
 Everything is also written in `vercel.json`, so the settings above are the
 defaults: only the Root Directory has to be checked in the dashboard.
@@ -88,7 +88,7 @@ The same checks are unit tested (`api/allowlist.test.js`), without a network.
 
 The instructions of the project forbid installing or running anything locally,
 so the build was **not** executed here. To reproduce it on a machine with Node
-18 and npm:
+24.x and npm:
 
 ```bash
 npm install                 # the postinstall copies the examples
