@@ -11,6 +11,7 @@
     "build:vercel": "node packages/web/scripts/build-vercel.js",
     "test": "lerna run --stream test",
     "test:tsd": "lerna run test:tsd",
+    "test:smoke": "node scripts/smoke-test.mjs",
     "lint": "standardx 'packages/**/*.js'",
     "check:secrets": "node scripts/check-no-secrets.js",
     "changed": "lerna changed",

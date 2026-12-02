@@ -6,29 +6,30 @@ const html = require('nanohtml')
  */
 
 const morePanel = (state, i18n) => {
-  const languages = state.languages.available.map((language) => {
+  const languages = (state.languages && state.languages.available ? state.languages.available : []).map((language) => {
     const selected = state.languages.active === language.code
     return html`<option value='${language.code}' selected=${selected}>${i18n.translate(language.fullName)}</option>`
   })
 
-  const themes = Object.entries(state.themes.available).map((theme) => {
+  const themes = Object.entries((state.themes && state.themes.available) || {}).map((theme) => {
     const value = theme[0]
     const name = theme[1].name
     const selected = state.themes.active === value
     return html`<option value='${value}' selected=${selected}>${name}</option>`
   })
 
-  const formatsList = state.io.availableExportFormats
+  const availableExportFormats = (state.io && state.io.availableExportFormats) || []
+  const formatsList = availableExportFormats
     .map(({ name, displayName }) => {
       const selected = state.io.exportFormat ? state.io.exportFormat.toLowerCase() === name.toLowerCase() : undefined
       return html`<option value=${name} selected='${selected}'>${i18n.translate(displayName)}</option>`
     })
 
-  const exportAvailable = state.io.availableExportFormats.length > 0
-  const quality = state.design.qualityPreset || 'high'
+  const exportAvailable = availableExportFormats.length > 0
+  const quality = (state.design && state.design.qualityPreset) || 'high'
 
   return html`
-  <section class='popup-menu' id='more' style='visibility:${state.activeTool === 'more' ? 'visible' : 'hidden'}; color:${state.themes.themeSettings.secondaryTextColor}'>
+  <section class='popup-menu' id='more' style='visibility:${state.activeTool === 'more' ? 'visible' : 'hidden'}; color:var(--panel-text, inherit)'>
 
     <fieldset>
       <legend><h3>${i18n`Project`}</h3></legend>

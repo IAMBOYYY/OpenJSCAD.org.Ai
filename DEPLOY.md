@@ -84,6 +84,40 @@ curl -i -X POST https://<your-deployment>/api/proxy \
 
 The same checks are unit tested (`api/allowlist.test.js`), without a network.
 
+## The diagnostics of the studio
+
+The application displays its own errors: every uncaught error, every rejected
+promise and every failure of a view is shown on the screen, with a button to
+copy the report. The errors are also collected in `window.__JSCAD_ERRORS__`.
+
+Two options are available in the address bar:
+
+| Option | Effect |
+|---|---|
+| `?debug=1` | the console of the browser is opened (eruda, from the CDN) and every error is displayed, even after the application is ready |
+| `?safe=1` | the service worker and the caches are removed, and the saved projects are ignored for this session (nothing is deleted) |
+
+Use `?safe=1` when the application shows a blank page: the most common cause is
+an old version of the application, kept in the cache of the browser.
+
+## The smoke test
+
+The smoke test loads the application in a real browser (Chromium), in the
+conditions which used to show a blank page : a small screen and a dark theme.
+It checks that the application is displayed, that the text of the panels is
+readable (the contrast is computed) and that no error was reported.
+
+```bash
+npm install --no-save playwright
+npx playwright install chromium
+npm run build:vercel
+npx serve packages/web/public -l 3000 &
+npm run test:smoke -- --url http://localhost:3000 --screenshot smoke-test.png
+```
+
+The test is also run by the GitHub workflow (`.github/workflows/node.yml`), in
+the `smoke` job.
+
 ## Locally
 
 The instructions of the project forbid installing or running anything locally,

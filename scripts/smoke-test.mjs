@@ -1,0 +1,235 @@
+#!/usr/bin/env node
+/*
+ * The smoke test of JSCAD Studio.
+ *
+ * The application is loaded in a real browser (Chromium), in the conditions
+ * which used to show a blank page : a small screen and a dark theme.
+ *
+ * The checks are :
+ * - the application is displayed (the container, the header, the bottom bar
+ *   and the canvas of the viewer have a size) ;
+ * - the text of the panels is readable (the contrast is checked) ;
+ * - no error was reported by the application.
+ *
+ * Usage:
+ *   node scripts/smoke-test.mjs [--url <url>] [--screenshot <file>] [--timeout <ms>]
+ *
+ * Playwright is required : npm install --no-save playwright && npx playwright install chromium
+ */
+
+import process from 'node:process'
+
+const parseArgs = (argv) => {
+  const options = {
+    url: 'http://localhost:3000',
+    screenshot: undefined,
+    timeout: 45000
+  }
+  for (let index = 0; index < argv.length; index++) {
+    const argument = argv[index]
+    if (argument === '--url') options.url = argv[++index]
+    else if (argument === '--screenshot') options.screenshot = argv[++index]
+    else if (argument === '--timeout') options.timeout = parseInt(argv[++index], 10)
+    else if (argument === '--help') {
+      console.log('usage: node scripts/smoke-test.mjs [--url <url>] [--screenshot <file>] [--timeout <ms>]')
+      process.exit(0)
+    }
+  }
+  return options
+}
+
+const options = parseArgs(process.argv.slice(2))
+
+const loadPlaywright = async () => {
+  try {
+    return await import('playwright')
+  } catch (e) {
+    try {
+      return await import('playwright-core')
+    } catch (e2) {
+      console.error('playwright is not installed.')
+      console.error('install it with : npm install --no-save playwright && npx playwright install chromium')
+      process.exit(2)
+    }
+  }
+}
+
+const parseColor = (value) => {
+  if (!value) return [0, 0, 0, 1]
+  const match = String(value).match(/rgba?\(([^)]+)\)/)
+  if (!match) return [0, 0, 0, 1]
+  const parts = match[1].split(',').map((part) => parseFloat(part.trim()))
+  return [parts[0] || 0, parts[1] || 0, parts[2] || 0, parts.length > 3 ? parts[3] : 1]
+}
+
+const composite = (foreground, background) => {
+  const alpha = foreground[3]
+  return [0, 1, 2].map((index) => foreground[index] * alpha + background[index] * (1 - alpha))
+}
+
+const luminance = (rgb) => {
+  const channels = rgb.map((value) => {
+    const channel = value / 255
+    return channel <= 0.03928 ? channel / 12.92 : Math.pow((channel + 0.055) / 1.055, 2.4)
+  })
+  return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2]
+}
+
+const contrast = (first, second) => {
+  const one = luminance(first)
+  const two = luminance(second)
+  const high = Math.max(one, two)
+  const low = Math.min(one, two)
+  return (high + 0.05) / (low + 0.05)
+}
+
+const scenarios = [
+  { name: 'mobile dark', viewport: { width: 360, height: 800 }, colorScheme: 'dark', mobile: true },
+  { name: 'mobile light', viewport: { width: 360, height: 800 }, colorScheme: 'light', mobile: true },
+  { name: 'desktop dark', viewport: { width: 1280, height: 800 }, colorScheme: 'dark', mobile: false },
+  { name: 'desktop light', viewport: { width: 1280, height: 800 }, colorScheme: 'light', mobile: false }
+]
+
+const check = (results, name, ok, details) => {
+  results.push({ name, ok, details })
+  const status = ok ? 'ok  ' : 'FAIL'
+  console.log(`${status} ${name}${details ? ` (${details})` : ''}`)
+}
+
+const runScenario = async (browser, scenario) => {
+  const results = []
+  const context = await browser.newContext({
+    viewport: scenario.viewport,
+    colorScheme: scenario.colorScheme,
+    isMobile: false,
+    hasTouch: scenario.mobile
+  })
+  const page = await context.newPage()
+
+  const consoleErrors = []
+  const pageErrors = []
+  page.on('console', (message) => {
+    if (message.type() === 'error') consoleErrors.push(message.text())
+  })
+  page.on('pageerror', (error) => pageErrors.push(error.message))
+
+  console.log(`\n--- ${scenario.name} (${scenario.viewport.width}x${scenario.viewport.height}) ---`)
+
+  try {
+    await page.goto(options.url, { waitUntil: 'domcontentloaded', timeout: options.timeout })
+  } catch (e) {
+    check(results, 'the page is loaded', false, e.message)
+    await context.close()
+    return results
+  }
+  check(results, 'the page is loaded', true)
+
+  let ready = false
+  try {
+    await page.waitForFunction(() => window.__JSCAD_READY__ === true, undefined, { timeout: options.timeout })
+    ready = true
+  } catch (e) {
+    ready = false
+  }
+  check(results, 'the application is ready', ready, ready ? '' : 'the application did not render')
+
+  const layout = await page.evaluate(() => {
+    const sizeOf = (selector) => {
+      const element = document.querySelector(selector)
+      if (!element) return undefined
+      const bounds = element.getBoundingClientRect()
+      const style = window.getComputedStyle(element)
+      return {
+        width: bounds.width,
+        height: bounds.height,
+        display: style.display,
+        visibility: style.visibility,
+        opacity: style.opacity,
+        color: style.color,
+        backgroundColor: style.backgroundColor
+      }
+    }
+    return {
+      container: sizeOf('#container'),
+      header: sizeOf('#header'),
+      bottomBar: sizeOf('#bottomBar'),
+      canvas: sizeOf('#renderTarget'),
+      bodyBackground: window.getComputedStyle(document.body).backgroundColor,
+      errors: (window.__JSCAD_ERRORS__ || []).map((error) => `${error.message} ${error.detail || ''}`.trim())
+    }
+  })
+
+  check(results, 'the container is displayed', !!layout.container && layout.container.width > 0 && layout.container.height > 0,
+    layout.container ? `${Math.round(layout.container.width)}x${Math.round(layout.container.height)}` : 'not found')
+
+  if (scenario.mobile) {
+    const header = layout.header
+    const visible = !!header && header.width > 0 && header.height > 0 && header.display !== 'none' && header.visibility !== 'hidden'
+    check(results, 'the header is displayed', visible, header ? `${Math.round(header.width)}x${Math.round(header.height)}` : 'not found')
+
+    const bottomBar = layout.bottomBar
+    const bottomVisible = !!bottomBar && bottomBar.width > 0 && bottomBar.height > 0 && bottomBar.display !== 'none' && bottomBar.visibility !== 'hidden'
+    check(results, 'the bottom bar is displayed', bottomVisible, bottomBar ? `${Math.round(bottomBar.width)}x${Math.round(bottomBar.height)}` : 'not found')
+  }
+
+  const canvas = layout.canvas
+  check(results, 'the canvas of the viewer is displayed', !!canvas && canvas.width > 0 && canvas.height > 0,
+    canvas ? `${Math.round(canvas.width)}x${Math.round(canvas.height)}` : 'not found')
+
+  // the text of the header must be readable
+  if (layout.header) {
+    const page_ = parseColor(layout.bodyBackground)
+    const pageBackground = page_[3] < 1 ? composite(page_, [255, 255, 255]) : page_.slice(0, 3)
+    const headerBackground = composite(parseColor(layout.header.backgroundColor), pageBackground)
+    const headerText = parseColor(layout.header.color)
+    const ratio = contrast(headerText.slice(0, 3), headerBackground)
+    check(results, 'the header is readable', ratio >= 3, `contrast ${ratio.toFixed(2)}`)
+  }
+
+  check(results, 'no error was reported', layout.errors.length === 0, layout.errors.join(' | '))
+  check(results, 'no uncaught error', pageErrors.length === 0, pageErrors.join(' | '))
+  check(results, 'no error in the console', consoleErrors.length === 0, consoleErrors.slice(0, 3).join(' | '))
+
+  if (options.screenshot) {
+    const file = options.screenshot.includes('.png')
+      ? options.screenshot
+      : `${options.screenshot}-${scenario.name.replace(/\s+/g, '-')}.png`
+    try {
+      await page.screenshot({ path: file, fullPage: false })
+      console.log(`     the screenshot is in ${file}`)
+    } catch (e) {
+      console.log(`     unable to save the screenshot: ${e.message}`)
+    }
+  }
+
+  await context.close()
+  return results
+}
+
+const main = async () => {
+  const playwright = await loadPlaywright()
+  const browser = await playwright.chromium.launch({ args: ['--no-sandbox'] })
+
+  let all = []
+  try {
+    for (const scenario of scenarios) {
+      const results = await runScenario(browser, scenario)
+      all = all.concat(results)
+    }
+  } finally {
+    await browser.close()
+  }
+
+  const failed = all.filter((result) => !result.ok)
+  console.log(`\n${all.length - failed.length}/${all.length} checks passed`)
+  if (failed.length) {
+    console.log('the failed checks are :')
+    failed.forEach((result) => console.log(` - ${result.name} ${result.details || ''}`))
+    process.exit(1)
+  }
+}
+
+main().catch((error) => {
+  console.error(error)
+  process.exit(1)
+})

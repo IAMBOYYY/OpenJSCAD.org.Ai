@@ -31,6 +31,230 @@
           height: 100%;
         }
       </style>
+    <script>
+      /*
+       * The diagnostics of the studio.
+       *
+       * This script is deliberately inline and small : it must run before the
+       * bundle, so that a failure to load the bundle is visible too.
+       *
+       * - ?debug=1 : the console of the browser is opened (eruda) and every
+       *   error is displayed on the screen.
+       * - ?safe=1  : the service worker and the caches are removed, and the
+       *   saved projects are ignored for this session (nothing is deleted).
+       */
+      (function() {
+        'use strict'
+
+        var query = new URLSearchParams(window.location.search)
+        var debug = query.get('debug') === '1' || query.get('debug') === 'true'
+        var safe = query.get('safe') === '1' || query.get('safe') === 'true'
+
+        window.__JSCAD_DEBUG__ = debug
+        window.__JSCAD_SAFE__ = safe
+        window.__JSCAD_READY__ = false
+        window.__JSCAD_BUILD__ = '__BUILD_HASH__'
+        window.__JSCAD_ERRORS__ = []
+
+        var overlay = null
+        var overlayList = null
+        var badge = null
+
+        var style = function(element, declarations) {
+          element.setAttribute('style', declarations)
+          return element
+        }
+
+        var textOf = function(entry) {
+          return entry.time + ' ' + entry.message + (entry.detail ? '\n' + entry.detail : '')
+        }
+
+        var removeOverlay = function() {
+          if (overlay && overlay.parentNode) overlay.parentNode.removeChild(overlay)
+          overlay = null
+          overlayList = null
+        }
+
+        var createOverlay = function() {
+          if (overlay && overlay.parentNode) return overlay
+
+          overlay = style(document.createElement('div'), [
+            'position:fixed',
+            'left:0',
+            'right:0',
+            'top:0',
+            'bottom:0',
+            'z-index:2147483647',
+            'background:rgba(24,6,6,0.94)',
+            'color:#ffe9e5',
+            'font-family:monospace',
+            'font-size:12px',
+            'line-height:1.4',
+            'padding:12px',
+            'padding-top:52px',
+            'overflow:auto',
+            'box-sizing:border-box'
+          ].join(';'))
+
+          var title = style(document.createElement('div'), 'font-size:16px;font-weight:bold;margin-bottom:10px;color:#ffb4a9')
+          title.textContent = 'JSCAD Studio - error report'
+
+          overlayList = document.createElement('div')
+
+          var close = style(document.createElement('button'), 'position:absolute;right:8px;top:8px;background:#333;color:#fff;border:1px solid #888;border-radius:4px;padding:6px 12px;font-size:13px')
+          close.textContent = 'close'
+          close.onclick = removeOverlay
+
+          var copy = style(document.createElement('button'), 'position:absolute;right:76px;top:8px;background:#333;color:#fff;border:1px solid #888;border-radius:4px;padding:6px 12px;font-size:13px')
+          copy.textContent = 'copy'
+          copy.onclick = function() {
+            var text = window.__JSCAD_ERRORS__.map(textOf).join('\n\n')
+            var done = function() { copy.textContent = 'copied' }
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+              navigator.clipboard.writeText(text).then(done, function() { window.prompt('Copy the error report', text) })
+              return
+            }
+            window.prompt('Copy the error report', text)
+          }
+
+          overlay.appendChild(title)
+          overlay.appendChild(copy)
+          overlay.appendChild(close)
+          overlay.appendChild(overlayList)
+
+          ;(document.body || document.documentElement).appendChild(overlay)
+          return overlay
+        }
+
+        var createBadge = function() {
+          if (badge && badge.parentNode) return badge
+          badge = style(document.createElement('button'), [
+            'position:fixed',
+            'left:8px',
+            'bottom:8px',
+            'z-index:2147483646',
+            'background:#b3261e',
+            'color:#fff',
+            'border:1px solid #ffb4a9',
+            'border-radius:6px',
+            'padding:6px 10px',
+            'font-family:monospace',
+            'font-size:12px'
+          ].join(';'))
+          badge.onclick = function() { createOverlay() }
+          ;(document.body || document.documentElement).appendChild(badge)
+          return badge
+        }
+
+        var report = function(message, detail) {
+          var entry = {
+            time: new Date().toISOString(),
+            message: String(message === undefined ? 'unknown error' : message),
+            detail: detail === undefined ? '' : String(detail),
+            href: window.location.href
+          }
+          window.__JSCAD_ERRORS__.push(entry)
+          try { console.error('[jscad]', entry.message, entry.detail) } catch (e) {}
+
+          var target = document.body || document.documentElement
+          if (!target) return entry
+
+          // before the application is ready, every error is fatal : show it
+          if (!window.__JSCAD_READY__ || debug) {
+            createOverlay()
+            if (overlayList) {
+              var item = style(document.createElement('pre'), 'white-space:pre-wrap;word-break:break-word;background:#2b0f0f;border:1px solid #a33;border-radius:4px;padding:8px;margin:0 0 8px 0')
+              item.textContent = textOf(entry)
+              overlayList.appendChild(item)
+            }
+          } else {
+            createBadge()
+            if (badge) badge.textContent = 'error (' + window.__JSCAD_ERRORS__.length + ')'
+          }
+          return entry
+        }
+
+        window.__jscadReportError = report
+
+        window.addEventListener('error', function (event) {
+          var error = event.error
+          report(event.message || 'unknown error', [
+            event.filename || '',
+            event.lineno ? ('line ' + event.lineno) : '',
+            event.colno ? ('column ' + event.colno) : '',
+            error && error.stack ? error.stack : ''
+          ].filter(Boolean).join('\n'))
+        })
+
+        window.addEventListener('unhandledrejection', function (event) {
+          var reason = event.reason
+          report('Unhandled promise rejection: ' + (reason && reason.message ? reason.message : String(reason)), reason && reason.stack ? reason.stack : '')
+        })
+
+        // the application must render : warn when it does not
+        window.setTimeout(function() {
+          if (!window.__JSCAD_READY__) {
+            report('The application did not start within 30 seconds', [
+              'The user interface was not rendered.',
+              'This is usually caused by an error during the start up, or by an',
+              'outdated version of the application kept in the cache of the browser.',
+              'Try again with ?safe=1 to remove the cache and the service worker.'
+            ].join('\n'))
+          }
+        }, 30000)
+
+        // the console of the browser, on demand
+        if (debug) {
+          var loadEruda = function(url) {
+            var script = document.createElement('script')
+            script.src = url
+            script.onload = function() {
+              if (window.eruda && window.eruda.init) window.eruda.init()
+            }
+            script.onerror = function() {
+              if (url.indexOf('.min.js') > -1) loadEruda(url.replace('.min.js', '.js'))
+            }
+            document.head.appendChild(script)
+          }
+          loadEruda('https://cdn.jsdelivr.net/npm/eruda@3.4.3/eruda.min.js')
+        }
+
+        /*
+         * The safe mode : the service worker and the caches are removed, and
+         * the page is loaded again. It is done before the application is
+         * started, so that the application is not loaded from the cache.
+         */
+        if (safe) {
+          if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.getRegistrations().then(function(registrations) {
+              registrations.forEach(function(registration) { registration.unregister() })
+            }).catch(function() {})
+          }
+          if (window.caches) {
+            caches.keys().then(function(keys) {
+              keys.forEach(function(key) { caches.delete(key) })
+            }).catch(function() {})
+          }
+          var reload = false
+          try {
+            reload = !sessionStorage.getItem('jscad:safe-mode')
+            sessionStorage.setItem('jscad:safe-mode', '1')
+          } catch (e) {
+            // no session storage : the safe mode still applies to this page
+          }
+          if (reload) {
+            window.location.reload()
+            // the page is loaded again, without the cache
+            return
+          }
+          try {
+            sessionStorage.removeItem('jscad:safe-mode')
+          } catch (e) {
+            // no session storage
+          }
+        }
+      })()
+    </script>
   </head>
 
   <body>
@@ -38,14 +262,27 @@
       <h1>Please enable JavaScript to use this website</h1>
     </noscript>
     <div id='jscad'></div>
-    <script language="javascript" src="./dist/jscad-web.min.js"></script> 
+    <script language="javascript" src="./dist/jscad-web.min.js" onerror="window.__jscadReportError && window.__jscadReportError('The application bundle could not be loaded (dist/jscad-web.min.js)')"></script>
     <script language="javascript">
       const el1 = document.getElementById('jscad')
-      const jscadInst1 = jscadWeb(el1, {name: 'jscad1'})
+      try {
+        Promise.resolve(jscadWeb(el1, {name: 'jscad1'})).catch(function (error) {
+          window.__jscadReportError && window.__jscadReportError(
+            'The application failed to start: ' + (error && error.message ? error.message : error),
+            error && error.stack ? error.stack : ''
+          )
+        })
+      } catch (error) {
+        window.__jscadReportError && window.__jscadReportError(
+          'The application failed to start: ' + (error && error.message ? error.message : error),
+          error && error.stack ? error.stack : ''
+        )
+      }
     </script>
     <script language="javascript">
       // the service worker : the application works offline
-      if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+      // in safe mode, the service worker is not registered (see the head)
+      if (!window.__JSCAD_SAFE__ && 'serviceWorker' in navigator && location.protocol !== 'file:') {
         window.addEventListener('load', () => {
           navigator.serviceWorker.register('./sw.js').catch(() => undefined)
         })

@@ -6,7 +6,7 @@ const options = (state, i18n) => {
   const quality = state.design.quality === undefined ? 1 : state.design.quality
 
   return html`
-  <section class="popup-menu" id='options' style='visibility:${state.activeTool === 'options' ? 'visible' : 'hidden'}; color:${state.themes.themeSettings.secondaryTextColor}'>
+  <section class="popup-menu" id='options' style='visibility:${state.activeTool === 'options' ? 'visible' : 'hidden'}; color:var(--panel-text, inherit)'>
 
   <fieldset>
     <legend> <h3> ${i18n`Generation`}</h3> </legend>

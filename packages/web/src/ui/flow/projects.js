@@ -216,20 +216,34 @@ const loadStarter = async () => {
 /*
  * Start up: open the last project, or create the starter project.
  */
+let persistenceNoticeShown = false
+
+const isSafeMode = () => typeof window !== 'undefined' && !!window.__JSCAD_SAFE__
+
 const initializeProjects = async () => {
   await projects.init()
 
   // ask the browser to keep the projects, and warn when it refuses
-  try {
-    const persistent = await projects.requestPersistence()
-    if (!persistent) {
-      const already = await projects.isPersistent()
-      if (!already) {
-        showToast('The storage is not persistent: the browser may delete the projects', 'error')
+  if (!persistenceNoticeShown) {
+    persistenceNoticeShown = true
+    try {
+      const persistent = await projects.requestPersistence()
+      if (!persistent) {
+        const already = await projects.isPersistent()
+        if (!already) {
+          showToast('The storage is not persistent: the browser may delete the projects', 'info')
+        }
       }
+    } catch (e) {
+      // the browser does not support the persistent storage
     }
-  } catch (e) {
-    // the browser does not support the persistent storage
+  }
+
+  // in safe mode, the saved projects are ignored : nothing is deleted
+  if (isSafeMode()) {
+    const starter = await loadStarter()
+    await openProject(starter.id)
+    return starter
   }
 
   const current = await projects.getCurrentProject()
@@ -251,6 +265,7 @@ const initializeProjects = async () => {
  * Offer to restore a draft, when the draft is newer than the saved project.
  */
 const offerDraftRestore = async () => {
+  if (isSafeMode()) return false
   const draft = await projects.getDraft()
   if (!draft || !draft.code) return false
   const current = await projects.getCurrentProject()

@@ -18,3 +18,5 @@ objects/
 packages/web/examples/
 .history
 
+.vercel
+.env*

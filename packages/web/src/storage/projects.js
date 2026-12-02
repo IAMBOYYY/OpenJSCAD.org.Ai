@@ -13,6 +13,7 @@ const DB_VERSION = 1
 const PROJECT_STORE = 'projects'
 const KV_STORE = 'kv'
 const LOCAL_KEY = 'jscad-studio:data'
+const SCHEMA_VERSION = 2
 const MAX_VERSIONS = 50
 
 const CURRENT_KEY = 'currentProjectId'
@@ -49,24 +50,29 @@ const makeProject = (data) => {
 
 /* --- local storage fallback --- */
 
+const emptyData = () => ({ version: SCHEMA_VERSION, projects: [], currentId: undefined, draft: undefined })
+
 const readLocal = () => {
   try {
     const raw = window.localStorage.getItem(LOCAL_KEY)
-    if (!raw) return { projects: [], currentId: undefined, draft: undefined }
+    if (!raw) return emptyData()
     const data = JSON.parse(raw)
+    if (!data || typeof data !== 'object') return emptyData()
     return {
-      projects: data.projects || [],
+      version: SCHEMA_VERSION,
+      projects: Array.isArray(data.projects) ? data.projects : [],
       currentId: data.currentId,
       draft: data.draft
     }
   } catch (e) {
-    return { projects: [], currentId: undefined, draft: undefined }
+    console.warn('unable to read the project data', e)
+    return emptyData()
   }
 }
 
 const writeLocal = (data) => {
   try {
-    window.localStorage.setItem(LOCAL_KEY, JSON.stringify(data))
+    window.localStorage.setItem(LOCAL_KEY, JSON.stringify(Object.assign({}, data, { version: SCHEMA_VERSION })))
     return true
   } catch (e) {
     console.warn('unable to write the project data', e)
@@ -96,14 +102,25 @@ const init = async () => {
     })
   } catch (e) {
     console.warn('IndexedDB is not available, using local storage', e)
+    db = null
     useLocalStorage = true
     currentId = readLocal().currentId || null
     projectsCache = readLocal().projects
     return 'localStorage'
   }
-  const stored = await idb.get(db, KV_STORE, CURRENT_KEY)
-  currentId = stored || null
-  projectsCache = await idb.getAll(db, PROJECT_STORE)
+  try {
+    const stored = await idb.get(db, KV_STORE, CURRENT_KEY)
+    currentId = stored || null
+    projectsCache = await idb.getAll(db, PROJECT_STORE)
+  } catch (e) {
+    // the database is broken : the local storage is used instead
+    console.warn('unable to read the project data, using local storage', e)
+    db = null
+    useLocalStorage = true
+    currentId = readLocal().currentId || null
+    projectsCache = readLocal().projects
+    return 'localStorage'
+  }
   return 'indexedDB'
 }
 
@@ -114,7 +131,12 @@ const listProjects = async () => {
   if (useLocalStorage) {
     projectsCache = readLocal().projects
   } else {
-    projectsCache = await idb.getAll(db, PROJECT_STORE)
+    try {
+      projectsCache = await idb.getAll(db, PROJECT_STORE)
+    } catch (e) {
+      console.warn('unable to list the projects', e)
+      projectsCache = []
+    }
   }
   return projectsCache.slice().sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1))
 }
@@ -259,7 +281,12 @@ const getCurrentProject = async () => {
 const getDraft = async () => {
   if (!db && !useLocalStorage) await init()
   if (useLocalStorage) return readLocal().draft
-  return idb.get(db, KV_STORE, DRAFT_KEY)
+  try {
+    return await idb.get(db, KV_STORE, DRAFT_KEY)
+  } catch (e) {
+    console.warn('unable to read the draft', e)
+    return undefined
+  }
 }
 
 const saveDraft = async (data) => {

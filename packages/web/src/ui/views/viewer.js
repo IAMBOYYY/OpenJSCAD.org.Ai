@@ -17,6 +17,7 @@ const zoomSpeed = 0.08
 // internal state
 let render
 let viewerOptions
+let setupError
 let camera = perspectiveCamera.defaults
 let controls = orbitControls.defaults
 let rotateDelta = [0, 0]
@@ -24,6 +25,7 @@ let panDelta = [0, 0]
 let zoomDelta = 0
 let zoomToFit = false
 let updateView = true
+let needsResize = true
 let projectionType = 'perspective'
 
 const cameraApi = () => {
@@ -58,6 +60,31 @@ let prevColor = []
 // the latest state, used for the rendering options
 let viewerState
 
+/*
+ * The viewer part of the theme. The theme is optional : the application must
+ * work even when the theme was not loaded (yet).
+ */
+const defaultThemeViewer = {
+  rendering: {
+    background: [1, 1, 1, 1],
+    meshColor: [0, 0.6, 1, 1]
+  },
+  grid: {
+    color: [1, 1, 1, 0.1],
+    subColor: [0, 0, 1, 0.5]
+  }
+}
+
+const getThemeViewer = (state) => {
+  const settings = state && state.themes && state.themes.themeSettings
+  const themeViewer = settings && settings.viewer
+  if (!themeViewer) return defaultThemeViewer
+  return {
+    rendering: Object.assign({}, defaultThemeViewer.rendering, themeViewer.rendering),
+    grid: Object.assign({}, defaultThemeViewer.grid, themeViewer.grid)
+  }
+}
+
 const commands = require('../../utils/commands')
 
 // fit the model in the view, on request
@@ -83,14 +110,33 @@ const viewer = (state, i18n) => {
   viewerState = state
 
   if (!render) {
+    if (setupError) {
+      return html`<b class='viewerError'>${setupError}</b>`
+    }
     const options = setup(el, state)
-    if (options.error) return html`<b style="color:red; background:white; position:fixed; z-index:10; top:50%">${options.error}</b>`
+    if (options.error) {
+      setupError = options.error
+      if (typeof window !== 'undefined' && typeof window.__jscadReportError === 'function') {
+        window.__jscadReportError(options.error)
+      }
+      return html`<b class='viewerError'>${options.error}</b>`
+    }
     viewerOptions = options.viewerOptions
     camera = options.camera
     render = prepareRender(viewerOptions)
     const gestures = pointerGestures(el)
 
-    window.addEventListener('resize', (evt) => { updateView = true })
+    window.addEventListener('resize', (evt) => { updateView = true; needsResize = true })
+
+    // the size of the canvas follows the size of the layout
+    if (typeof ResizeObserver !== 'undefined') {
+      try {
+        const observer = new ResizeObserver(() => { updateView = true; needsResize = true })
+        observer.observe(el)
+      } catch (e) {
+        // no resize observer : the window resize event is enough
+      }
+    }
 
     // rotate & pan
     gestures.drags
@@ -170,8 +216,13 @@ const viewer = (state, i18n) => {
         camera.position = updated.camera.position
         cameraApi().update(camera)
 
+        needsResize = false
         resize(el)
         render(viewerOptions)
+      } else if (needsResize) {
+        // the canvas may have been resized by the layout
+        needsResize = false
+        if (resize(el)) render(viewerOptions)
       }
 
       window.requestAnimationFrame(updateAndRender)
@@ -180,11 +231,11 @@ const viewer = (state, i18n) => {
   } else {
     // only generate entities when the solids change
     // themes, options, etc also change the viewer state
-    const solids = state.design.solids.filter((solid) => solid && (solid instanceof Object))
+    const solids = (state.design.solids || []).filter((solid) => solid && (solid instanceof Object))
+    const theme = getThemeViewer(state)
     if (prevSolids) {
-      const theme = state.themes.themeSettings.viewer
       const color = theme.rendering.meshColor
-      const sameColor = prevColor === color
+      const sameColor = sameColors(prevColor, color)
       const sameSolids = compareSolids(solids, prevSolids)
       if (!(sameSolids && sameColor)) {
         prevEntities = entitiesFromSolids({ color }, solids)
@@ -195,16 +246,13 @@ const viewer = (state, i18n) => {
     }
     prevSolids = solids
 
-    if (state.themes && state.themes.themeSettings) {
-      const theme = state.themes.themeSettings.viewer
-      grid.visuals.color = theme.grid.color
-      grid.visuals.subColor = theme.grid.subColor
+    grid.visuals.color = theme.grid.color
+    grid.visuals.subColor = theme.grid.subColor
 
-      if (viewerOptions.rendering) {
-        viewerOptions.rendering.background = theme.rendering.background
-        viewerOptions.rendering.meshColor = theme.rendering.meshColor
-        updateView = true
-      }
+    if (viewerOptions.rendering) {
+      viewerOptions.rendering.background = theme.rendering.background
+      viewerOptions.rendering.meshColor = theme.rendering.meshColor
+      updateView = true
     }
 
     viewerOptions.entities = [
@@ -270,9 +318,25 @@ const setup = (element, state) => {
 
   const { gl, type } = createContext(element, contextAttributes)
 
+  if (!gl) {
+    return {
+      viewerOptions: undefined,
+      camera,
+      error: 'WebGL is not available: the 3D viewer cannot be displayed. Please enable the hardware acceleration of the browser.'
+    }
+  }
+
+  // the background and the color of the mesh come from the theme
+  const theme = getThemeViewer(state)
+  const stateRendering = (state && state.viewer && state.viewer.rendering) || {}
+
   const viewerOptions = {
     glOptions: { gl },
     camera,
+    rendering: {
+      background: theme.rendering.background || stateRendering.background,
+      meshColor: theme.rendering.meshColor || stateRendering.meshColor
+    },
     drawCommands: {
       // draw commands bootstrap themselves the first time they are run
       drawAxis: drawCommands.drawAxis,
@@ -295,8 +359,9 @@ const resize = (viewerElement) => {
   const pixelRatio = getPixelRatio()
   const bounds = viewerElement.getBoundingClientRect()
 
-  const width = (bounds.right - bounds.left) * pixelRatio
-  const height = (bounds.bottom - bounds.top) * pixelRatio
+  // the size of the canvas must be an integer, or the browser resets it
+  const width = Math.max(1, Math.round((bounds.right - bounds.left) * pixelRatio))
+  const height = Math.max(1, Math.round((bounds.bottom - bounds.top) * pixelRatio))
 
   const prevWidth = viewerElement.width
   const prevHeight = viewerElement.height
@@ -308,7 +373,9 @@ const resize = (viewerElement) => {
     const api = cameraApi()
     api.setProjection(camera, camera, { width, height })
     api.update(camera, camera)
+    return true
   }
+  return false
 }
 
 let idCounter = Date.now()
@@ -322,6 +389,12 @@ const compareSolids = (current, previous) => {
   if (!previous) return false
   if (current.length !== previous.length) return false
   return current.reduce((acc, id, i) => acc && current[i].id === previous[i].id, true)
+}
+
+const sameColors = (first, second) => {
+  if (!first || !second) return false
+  if (first.length !== second.length) return false
+  return first.every((value, index) => value === second[index])
 }
 
 module.exports = viewer

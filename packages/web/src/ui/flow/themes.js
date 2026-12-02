@@ -21,10 +21,16 @@ const defaultTheme = () => {
 
 const reducers = {
   initialize: (state) => {
-    const themes = {
-      active: 'light',
-      themeSettings: { mainTextColor: '#FFF' }
-    }
+    const available = require('../../../data/themes')
+    const current = state.themes || {}
+    // keep the active theme : the settings may have been loaded already
+    const active = current.active || defaultTheme()
+    const themeData = available[active] ? available[active] : available.light
+    const themes = Object.assign({}, current, {
+      available,
+      active,
+      themeSettings: Object.assign({}, themeData)
+    })
     return { themes }
   },
   setTheme: (state, active) => {

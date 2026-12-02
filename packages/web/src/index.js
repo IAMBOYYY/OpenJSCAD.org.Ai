@@ -9,6 +9,26 @@ const keyBindings = require('../data/keybindings.json')
 
 let instances = 0
 
+/*
+ * Wait until the application is displayed on the screen.
+ */
+const waitForReady = (timeout) => new Promise((resolve) => {
+  const limit = timeout || 5000
+  const start = Date.now()
+  const check = () => {
+    if (typeof window !== 'undefined' && window.__JSCAD_READY__) {
+      resolve(true)
+      return
+    }
+    if (Date.now() - start > limit) {
+      resolve(false)
+      return
+    }
+    setTimeout(check, 50)
+  }
+  check()
+})
+
 /** make creator function, to create new jscad instances
  * @param  {DOM element} targetElement the dom element where you want to create your jscad instance
  * @param {Object} options
@@ -126,7 +146,7 @@ const makeJscad = async (targetElement, options) => {
   //setTimeout(() => { document.getElementById('toggleAutoZoom').click() }, 200)
 
   // open the last project, or create the starter project
-  setTimeout(async () => {
+  waitForReady(5000).then(async () => {
     try {
       const projectActions = require('./ui/flow/projects')
       await projectActions.initializeProjects()
@@ -134,7 +154,7 @@ const makeJscad = async (targetElement, options) => {
     } catch (e) {
       console.warn('unable to open the last project', e)
     }
-  }, 200)
+  })
 
   // we return a function to allow setting/modifying params
   const mainParams = callbackToObservable()

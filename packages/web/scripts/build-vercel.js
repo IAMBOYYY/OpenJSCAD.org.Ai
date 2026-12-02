@@ -11,6 +11,7 @@
 
 const fs = require('fs')
 const path = require('path')
+const crypto = require('crypto')
 const { execSync } = require('child_process')
 
 const webRoot = path.resolve(__dirname, '..')
@@ -18,6 +19,8 @@ const output = path.join(webRoot, 'public')
 
 const FOLDERS = ['css', 'dist', 'fonts', 'imgs', 'locales', 'data', 'examples', 'starter']
 const FILES = ['manifest.webmanifest', 'sw.js']
+
+const BUILD_HASH_PLACEHOLDER = '__BUILD_HASH__'
 
 const log = (message) => console.log(`[build:vercel] ${message}`)
 
@@ -35,6 +38,33 @@ const copyDir = (source, target) => {
       fs.copyFileSync(from, to)
     }
   })
+}
+
+/*
+ * The hash of the build : it identifies the version of the application.
+ * It is used by the service worker, to remove the caches of the old versions.
+ */
+const computeBuildHash = () => {
+  const hash = crypto.createHash('sha256')
+  const files = [
+    path.join(webRoot, 'demo.html'),
+    path.join(webRoot, 'dist', 'jscad-web.min.js')
+  ]
+  files.forEach((file) => {
+    if (!exists(file)) return
+    hash.update(fs.readFileSync(file))
+  })
+  return hash.digest('hex').slice(0, 12)
+}
+
+/*
+ * Replace the placeholder of the build hash in a file.
+ */
+const injectBuildHash = (file, buildHash) => {
+  if (!exists(file)) return
+  const content = fs.readFileSync(file, 'utf8')
+  if (content.indexOf(BUILD_HASH_PLACEHOLDER) === -1) return
+  fs.writeFileSync(file, content.split(BUILD_HASH_PLACEHOLDER).join(buildHash))
 }
 
 /*
@@ -62,7 +92,7 @@ const buildBundle = () => {
 /*
  * The static output.
  */
-const buildOutput = () => {
+const buildOutput = (buildHash) => {
   log('assembling the output')
   fs.rmSync(output, { recursive: true, force: true })
   fs.mkdirSync(output, { recursive: true })
@@ -89,13 +119,20 @@ const buildOutput = () => {
     fs.copyFileSync(source, path.join(output, name))
   })
 
-  log(`the output is ready in ${output}`)
+  // the version of the application is known by the browser
+  injectBuildHash(path.join(output, 'index.html'), buildHash)
+  injectBuildHash(path.join(output, 'demo.html'), buildHash)
+  injectBuildHash(path.join(output, 'sw.js'), buildHash)
+
+  log(`the output is ready in ${output} (build ${buildHash})`)
 }
 
 const main = () => {
   buildExamples()
   buildBundle()
-  buildOutput()
+  const buildHash = computeBuildHash()
+  log(`the build hash is ${buildHash}`)
+  buildOutput(buildHash)
 }
 
 main()

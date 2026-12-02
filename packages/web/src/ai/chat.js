@@ -6,7 +6,7 @@ const { runPipeline } = require('./pipeline')
 const aiSettings = require('./settings')
 const aiClient = require('./client')
 const prompts = require('./prompts')
-const projects = require('../../storage/projects')
+const projects = require('../storage/projects')
 
 /*
  * The chat of the AI tab : the history, the commands and the requests to

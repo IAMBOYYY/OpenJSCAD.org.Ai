@@ -76,10 +76,10 @@ const getSettings = () => {
   const storage = getLocalStorage()
   const stored = storage ? readStorage(storage, SETTINGS_KEY, undefined) : undefined
   const settings = defaultSettings()
-  if (!stored) return settings
-  if (stored.providers) settings.providers = stored.providers
-  if (stored.customProviders) settings.customProviders = stored.customProviders
-  if (stored.ai) Object.assign(settings.ai, stored.ai)
+  if (!stored || typeof stored !== 'object') return settings
+  if (stored.providers && typeof stored.providers === 'object') settings.providers = stored.providers
+  if (Array.isArray(stored.customProviders)) settings.customProviders = stored.customProviders
+  if (stored.ai && typeof stored.ai === 'object') Object.assign(settings.ai, stored.ai)
   return settings
 }
 

@@ -2,6 +2,15 @@ const most = require('most')
 const morph = require('morphdom')// require('nanomorph')
 const { proxy } = require('most-proxy')
 
+const reportError = (message, error) => {
+  const detail = error && error.stack ? error.stack : String(error || '')
+  if (typeof window !== 'undefined' && typeof window.__jscadReportError === 'function') {
+    window.__jscadReportError(message, detail)
+  } else {
+    console.error(message, error)
+  }
+}
+
 const makeDomSideEffect = ({ targetEl }) => {
   const { attach, stream } = proxy()
 
@@ -14,12 +23,22 @@ const makeDomSideEffect = ({ targetEl }) => {
       .take(1)
       .map((_tree) => {
         tree = _tree
-        targetEl.appendChild(tree)
+        try {
+          targetEl.appendChild(tree)
+          // the application is on the screen : the errors are not fatal anymore
+          if (typeof window !== 'undefined') window.__JSCAD_READY__ = true
+        } catch (error) {
+          reportError('unable to display the application', error)
+        }
       })
     const otherRenders$ = outToDom$
       .skip(1)
       .map((newTree) => {
-        morph(tree, newTree)
+        try {
+          morph(tree, newTree)
+        } catch (error) {
+          reportError('unable to update the application', error)
+        }
       })
 
     const domRenderRequest$ = most.mergeArray([
