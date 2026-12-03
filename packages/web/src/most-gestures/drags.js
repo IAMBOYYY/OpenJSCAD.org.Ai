@@ -1,4 +1,5 @@
-const { merge } = require('most')
+const { merge, empty } = require('most')
+const { pointOf, hasPoint, touchCount } = require('./utils')
 
 let isPinching = false
 
@@ -19,16 +20,20 @@ const mouseDrags = (mouseDowns$, mouseUps, mouseMoves, settings) => {
   const { pixelRatio } = settings
   return mouseDowns$.flatMap((md) => {
     // calculate offsets when mouse down
-    const startX = md.pageX * pixelRatio
-    const startY = md.pageY * pixelRatio
+    const startPoint = pointOf(md)
+    if (!hasPoint(md)) return empty()
+    const startX = startPoint.pageX * pixelRatio
+    const startY = startPoint.pageY * pixelRatio
     // Calculate delta with mousemove until mouseup
     let prevX = startX
     let prevY = startY
 
     return mouseMoves
+      .filter((e) => hasPoint(e))
       .map((e) => {
-        const curX = e.pageX * pixelRatio
-        const curY = e.pageY * pixelRatio
+        const point = pointOf(e)
+        const curX = point.pageX * pixelRatio
+        const curY = point.pageY * pixelRatio
 
         const delta = {
           left: curX - startX,
@@ -51,20 +56,26 @@ const touchDrags = (touchStarts$, touchEnds$, touchMoves$, settings) => {
   const { pixelRatio } = settings
   return touchStarts$
     // 2020-09 FIX
-    .filter((t) => (t.touches.length === 1 || t.touches.length === 3)) // length 2 is pinch (zoom)
+    .filter((t) => (touchCount(t) === 1 || touchCount(t) === 3)) // length 2 is pinch (zoom)
     // 2020-09 FIX
     .flatMap((e) => {
-      const startX = e.touches[0].pageX * pixelRatio
-      const startY = e.touches[0].pageY * pixelRatio
+      const startPoint = pointOf(e)
+      // the event does not provide any usable point : the drag is ignored
+      if (!hasPoint(e)) return empty()
+
+      const startX = startPoint.pageX * pixelRatio
+      const startY = startPoint.pageY * pixelRatio
 
       let prevX = startX
       let prevY = startY
 
       return touchMoves$
         .takeWhile((e) => isPinching === false)
+        .filter((e) => hasPoint(e))
         .map((e) => {
-          const curX = e.touches[0].pageX * pixelRatio
-          const curY = e.touches[0].pageY * pixelRatio
+          const point = pointOf(e)
+          const curX = point.pageX * pixelRatio
+          const curY = point.pageY * pixelRatio
 
           const delta = {
             left: curX - startX,

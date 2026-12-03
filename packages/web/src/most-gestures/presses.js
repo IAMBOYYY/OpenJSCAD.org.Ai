@@ -1,9 +1,9 @@
 const { just, merge } = require('most')
-const { exists } = require('./utils')
+const { exists, pointOf, hasPoint, touchCount } = require('./utils')
 
 /* alternative "clicks" (ie mouseDown -> mouseUp ) implementation, with more fine grained control */
 const basePresses = ({ mouseDowns$, mouseUps$, mouseMoves$, touchStarts$, touchEnds$, touchMoves$ }, settings) => {
-  touchMoves$ = touchMoves$.filter((t) => t.touches.length === 1)
+  touchMoves$ = touchMoves$.filter((t) => touchCount(t) === 1)
 
   const starts$ = merge(mouseDowns$, touchStarts$) // mouse & touch interactions starts
   const ends$ = merge(mouseUps$, touchEnds$) // mouse & touch interactions ends
@@ -17,11 +17,20 @@ const basePresses = ({ mouseDowns$, mouseUps$, mouseMoves$, touchStarts$, touchE
       if (acc.length === 1) {
         const timeDelta = current.time - acc[0].time
 
-        const curX = 'touches' in current.value ? current.value.changedTouches[0].pageX : current.value.pageX//* pixelRatio
-        const curY = 'touches' in current.value ? current.value.changedTouches[0].pageY : current.value.pageY//* pixelRatio
+        // a touchend event has an empty list of touches : the changed touches are used instead
+        // an event without any usable point must not break the gesture
+        if (!hasPoint(current.value) || !hasPoint(acc[0].value)) {
+          return { seed: [], value: undefined }
+        }
 
-        const prevX = 'touches' in acc[0].value ? acc[0].value.touches[0].pageX : acc[0].value.pageX
-        const prevY = 'touches' in acc[0].value ? acc[0].value.touches[0].pageY : acc[0].value.pageY
+        const currentPoint = pointOf(current.value)
+        const previousPoint = pointOf(acc[0].value)
+
+        const curX = currentPoint.pageX //* pixelRatio
+        const curY = currentPoint.pageY //* pixelRatio
+
+        const prevX = previousPoint.pageX
+        const prevY = previousPoint.pageY
 
         let delta = [curX - prevX, curY - prevY] // FIXME: duplicate of mouseDrags !
         delta = delta[0] * delta[0] + delta[1] * delta[1] // squared distance

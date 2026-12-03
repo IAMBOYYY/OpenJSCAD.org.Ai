@@ -1,5 +1,5 @@
 const { fromEvent, merge } = require('most')
-const { normalizeWheel, preventDefault } = require('./utils')
+const { normalizeWheel, preventDefault, touchCount } = require('./utils')
 const { presses } = require('./presses')
 const { taps } = require('./taps')
 const { drags } = require('./drags')
@@ -36,7 +36,7 @@ const baseInteractionsFromEvents = (targetEl, options) => {
 
   const pointerDowns$ = merge(mouseDowns$, touchStarts$) // mouse & touch interactions starts
   const pointerUps$ = merge(mouseUps$, touchEnds$) // mouse & touch interactions ends
-  const pointerMoves$ = merge(mouseMoves$, touchMoves$.filter((t) => t.touches.length === 1))
+  const pointerMoves$ = merge(mouseMoves$, touchMoves$.filter((t) => touchCount(t) === 1))
 
   const preventAllScrolls = (targetEl) => {
     fromEvent('mousewheel', targetEl, { passive: false, capture: false }).forEach(preventDefault)

@@ -187,6 +187,171 @@ const checkEditor = async (page, results, scenario) => {
   }
   if (!polys) polys = await readPolys()
   check(results, 'the drone starter renders (polys > 0)', polys > 0, `${polys} polys`)
+
+  // the geometry is built by a worker : an error there is displayed in the error panel
+  await new Promise((resolve) => setTimeout(resolve, 300))
+  const workerErrors = await page.evaluate(() => {
+    const panel = document.querySelector('.errorPanelMessage')
+    const reported = (window.__JSCAD_ERRORS__ || []).map((error) => `${error.message} ${error.detail || ''}`.trim())
+    return {
+      panel: panel ? panel.textContent.trim() : '',
+      reported
+    }
+  })
+  const broken = workerErrors.reported
+    .concat(workerErrors.panel ? [workerErrors.panel] : [])
+    .filter((text) => /Assignment to constant variable|constant variable/i.test(text))
+  const noWorkerError = broken.length === 0 && workerErrors.panel === ''
+  check(results, 'the drone starter renders without any worker error', noWorkerError,
+    broken.join(' | ') || workerErrors.panel)
+}
+
+/*
+ * The gestures of the viewer.
+ *
+ * Touch events are dispatched on the canvas of the viewer, followed by mouse
+ * events. The touch sequences include the cases which used to crash :
+ * a touchend event has an empty list of touches, and several fingers may be
+ * lifted one after the other.
+ *
+ * Then the buttons of the viewer (Top, Front, Side and Perspective) are tapped.
+ * No error (ie about 'pageX') must be reported, and the viewer must still render.
+ */
+const checkGestures = async (page, results) => {
+  const outcome = await page.evaluate(async () => {
+    const canvas = document.getElementById('renderTarget')
+    if (!canvas) return { noCanvas: true, missing: [], tapped: [], errors: [] }
+
+    const errors = []
+    const onError = (event) => {
+      errors.push(event.message || (event.error && event.error.message) || String(event.error))
+    }
+    window.addEventListener('error', onError)
+
+    const makeTouch = (type, points, changed) => {
+      const event = new window.Event(type, { bubbles: true, cancelable: true })
+      const toTouches = (list) => (list || []).map((point, index) => ({
+        pageX: point[0],
+        pageY: point[1],
+        clientX: point[0],
+        clientY: point[1],
+        identifier: index
+      }))
+      event.touches = toTouches(points)
+      event.changedTouches = toTouches(changed)
+      return event
+    }
+
+    const bounds = canvas.getBoundingClientRect()
+    const x = bounds.left + bounds.width / 2
+    const y = bounds.top + bounds.height / 2
+
+    // an error thrown by a listener must not stop the test
+    const dispatch = (target, event) => {
+      try {
+        target.dispatchEvent(event)
+        return true
+      } catch (e) {
+        errors.push(e && e.message ? e.message : String(e))
+        return false
+      }
+    }
+
+    // one finger, then a second one : the fingers are lifted one after the other
+    dispatch(canvas, makeTouch('touchstart', [[x, y]], [[x, y]]))
+    dispatch(canvas, makeTouch('touchstart', [[x, y], [x + 40, y + 10]], [[x + 40, y + 10]]))
+    dispatch(canvas, makeTouch('touchend', [], [[x, y]]))
+    dispatch(canvas, makeTouch('touchend', [], [[x + 40, y + 10]]))
+    // a touchend without any touch at all
+    dispatch(canvas, makeTouch('touchend', [], []))
+    // a touch which does not move
+    dispatch(canvas, makeTouch('touchstart', [[x, y]], [[x, y]]))
+    dispatch(canvas, makeTouch('touchmove', [[x, y]], [[x, y]]))
+    dispatch(canvas, makeTouch('touchend', [], [[x, y]]))
+
+    // the mouse, for the same gestures
+    const mouse = (type, px, py) => {
+      dispatch(canvas, new window.MouseEvent(type, {
+        bubbles: true,
+        cancelable: true,
+        clientX: px,
+        clientY: py
+      }))
+    }
+    mouse('mousedown', x, y)
+    mouse('mousemove', x + 5, y + 5)
+    mouse('mouseup', x + 5, y + 5)
+
+    // the buttons of the viewer : Top, Front, Side and Perspective
+    const tapped = []
+    const tap = (id) => {
+      const button = document.getElementById(id)
+      if (!button) return false
+      const buttonBounds = button.getBoundingClientRect()
+      const px = buttonBounds.left + buttonBounds.width / 2
+      const py = buttonBounds.top + buttonBounds.height / 2
+      dispatch(button, makeTouch('touchstart', [[px, py]], [[px, py]]))
+      dispatch(button, makeTouch('touchend', [], [[px, py]]))
+      dispatch(button, new window.MouseEvent('mousedown', { bubbles: true, cancelable: true, clientX: px, clientY: py }))
+      dispatch(button, new window.MouseEvent('mouseup', { bubbles: true, cancelable: true, clientX: px, clientY: py }))
+      try {
+        button.click()
+      } catch (e) {
+        errors.push(e && e.message ? e.message : String(e))
+      }
+      tapped.push(id)
+      return true
+    }
+    const buttons = ['viewTopBtn', 'viewFrontBtn', 'viewSideBtn', 'toggleProjectionBtn']
+    const missing = buttons.filter((id) => !tap(id))
+
+    // the gestures are processed asynchronously : wait for them
+    await new Promise((resolve) => setTimeout(resolve, 500))
+
+    window.removeEventListener('error', onError)
+
+    return { missing, tapped, errors }
+  })
+
+  if (outcome.noCanvas) {
+    check(results, 'the canvas of the viewer is available', false, 'not found')
+    return
+  }
+
+  const missing = outcome.missing || []
+  check(results, 'the buttons of the viewer are tapped', missing.length === 0, missing.join(' | '))
+
+  const pageXErrors = outcome.errors.filter((text) => /pageX/i.test(text))
+  check(results, 'no error about pageX during the gestures', pageXErrors.length === 0, pageXErrors.join(' | '))
+
+  // the viewer must still render the model
+  let polys = 0
+  try {
+    await page.waitForFunction(() => {
+      const hud = document.getElementById('hud')
+      if (!hud) return false
+      const match = hud.textContent.match(/(\d+)\s+polys/)
+      return match ? parseInt(match[1], 10) > 0 : false
+    }, undefined, { timeout: options.timeout })
+  } catch (e) {
+    polys = await page.evaluate(() => {
+      const hud = document.getElementById('hud')
+      const match = hud ? hud.textContent.match(/(\d+)\s+polys/) : null
+      return match ? parseInt(match[1], 10) : 0
+    })
+  }
+  check(results, 'the viewer still renders after the gestures', polys > 0, `${polys} polys`)
+
+  // the errors may be reported a little later
+  await new Promise((resolve) => setTimeout(resolve, 500))
+
+  const errors = await page.evaluate(() => {
+    const panel = document.querySelector('.errorPanelMessage')
+    const reported = (window.__JSCAD_ERRORS__ || []).map((error) => `${error.message} ${error.detail || ''}`.trim())
+    return reported.concat(panel ? [panel.textContent.trim()] : [])
+  })
+  const broken = errors.filter((text) => /pageX|constant variable/i.test(text))
+  check(results, 'no error was reported during the gestures', broken.length === 0, broken.join(' | '))
 }
 
 const runScenario = async (browser, scenario) => {
@@ -288,6 +453,13 @@ const runScenario = async (browser, scenario) => {
     await checkEditor(page, results, scenario)
   } catch (e) {
     check(results, 'the editor works', false, e.message)
+  }
+
+  // the gestures of the viewer (touch, mouse and the buttons of the viewer)
+  try {
+    await checkGestures(page, results)
+  } catch (e) {
+    check(results, 'the gestures work', false, e.message)
   }
 
   if (options.screenshot) {

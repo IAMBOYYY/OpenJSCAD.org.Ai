@@ -1,23 +1,32 @@
-const { merge } = require('most')
+const { merge, empty } = require('most')
+const { pointsOf, touchCount, isPoint } = require('./utils')
+
+/* two fingers with usable coordinates are required */
+const arePoints = (points) => points.length >= 2 && isPoint(points[0]) && isPoint(points[1])
 
 const pinchZooms = ({ touchStarts$, touchMoves$, touchEnds$ }, settings) => {
   const { pixelRatio, pinchThreshold } = settings
   // generic custom gesture handling
   // very very vaguely based on http://stackoverflow.com/questions/11183174/simplest-way-to-detect-a-pinch
   return touchStarts$
-    .filter((t) => t.touches.length === 2)
+    .filter((t) => touchCount(t) === 2)
     .flatMap((ts) => {
-      const startX1 = ts.touches[0].pageX * pixelRatio
-      const startY1 = ts.touches[0].pageY * pixelRatio
+      const startPoints = pointsOf(ts)
+      // the event does not provide two fingers : the pinch is ignored
+      if (!arePoints(startPoints)) return empty()
 
-      const startX2 = ts.touches[1].pageX * pixelRatio
-      const startY2 = ts.touches[1].pageY * pixelRatio
+      const startX1 = startPoints[0].pageX * pixelRatio
+      const startY1 = startPoints[0].pageY * pixelRatio
+
+      const startX2 = startPoints[1].pageX * pixelRatio
+      const startY2 = startPoints[1].pageY * pixelRatio
 
       const startDist = ((startX1 - startX2) * (startX1 - startX2)) + ((startY1 - startY2) * (startY1 - startY2))
 
       return touchMoves$
         .tap((e) => e.preventDefault())
-        .filter((t) => t.touches.length === 2)
+        .filter((t) => touchCount(t) === 2)
+        .filter((t) => arePoints(pointsOf(t)))
         .tap((e) => {
           // console.log("pinch started");
           if (typeof CustomEvent !== 'undefined') {
@@ -29,11 +38,12 @@ const pinchZooms = ({ touchStarts$, touchMoves$, touchEnds$ }, settings) => {
           }
         })
         .map((e) => {
-          const curX1 = e.touches[0].pageX * pixelRatio
-          const curY1 = e.touches[0].pageY * pixelRatio
+          const points = pointsOf(e)
+          const curX1 = points[0].pageX * pixelRatio
+          const curY1 = points[0].pageY * pixelRatio
 
-          const curX2 = e.touches[1].pageX * pixelRatio
-          const curY2 = e.touches[1].pageY * pixelRatio
+          const curX2 = points[1].pageX * pixelRatio
+          const curY2 = points[1].pageY * pixelRatio
 
           const currentDist = ((curX1 - curX2) * (curX1 - curX2)) + ((curY1 - curY2) * (curY1 - curY2))
           return currentDist

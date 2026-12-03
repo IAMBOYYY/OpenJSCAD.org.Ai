@@ -86,7 +86,7 @@ const main = (params) => {
   const quality = p._quality === undefined ? 1 : p._quality
   const seg = Math.max(8, Math.round(32 * quality))
 
-  const parts = []
+  let parts = []
   parts.push(makeBody(p, seg))
   parts = parts.concat(makeCameraPod(p, seg))
 
