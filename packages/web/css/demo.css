@@ -1385,6 +1385,19 @@ section#params select {
   font-size: 13px;
 }
 
+/* the message shown when the editor cannot be started */
+.editorError {
+  margin: 8px;
+  padding: 8px 10px;
+  border: 1px solid #b3261e;
+  border-radius: 6px;
+  background-color: #fdecea;
+  color: #7d1710;
+  font-size: 13px;
+  line-height: 1.4;
+  word-break: break-word;
+}
+
 .snippetItem,
 .presetItem {
   border: 1px solid #e0e0e0;

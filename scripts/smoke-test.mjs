@@ -96,6 +96,99 @@ const check = (results, name, ok, details) => {
   console.log(`${status} ${name}${details ? ` (${details})` : ''}`)
 }
 
+/*
+ * The editor : it must start, accept typing, and render the starter project.
+ */
+const checkEditor = async (page, results, scenario) => {
+  // the starter project is loaded into the editor, when the application starts
+  let starterLoaded = false
+  try {
+    await page.waitForFunction(() => {
+      const studio = window.__jscadStudio
+      if (!studio || !studio.editor) return false
+      const code = studio.editor.getCode()
+      return typeof code === 'string' && code.indexOf('primitives') > -1
+    }, undefined, { timeout: options.timeout })
+    starterLoaded = true
+  } catch (e) {
+    starterLoaded = false
+  }
+  check(results, 'the starter project is loaded in the editor', starterLoaded)
+
+  // open the panel of the editor
+  const selectors = scenario.mobile ? ['#tabCode', '#toggleEditor'] : ['#toggleEditor', '#tabCode']
+  let opened
+  for (const selector of selectors) {
+    const clicked = await page.evaluate((sel) => {
+      const button = document.querySelector(sel)
+      if (!button) return false
+      button.click()
+      return true
+    }, selector)
+    if (clicked) {
+      opened = selector
+      break
+    }
+  }
+  check(results, 'the panel of the editor can be opened', !!opened, opened || 'not found')
+
+  // the editor itself : CodeMirror must be there
+  let hasCodeMirror = false
+  try {
+    await page.waitForSelector('.CodeMirror', { timeout: options.timeout })
+    hasCodeMirror = true
+  } catch (e) {
+    hasCodeMirror = false
+  }
+  check(results, 'the editor is created (CodeMirror)', hasCodeMirror)
+  if (!hasCodeMirror) return
+
+  // the original code : the drone starter
+  const original = await page.evaluate(() => window.__jscadStudio.editor.getCode())
+
+  // typing in the editor : the code must change
+  await page.evaluate(() => window.__jscadStudio.editor.setCode(''))
+  await page.evaluate(() => {
+    const input = document.querySelector('.CodeMirror textarea')
+    if (input) input.focus()
+  })
+  await page.keyboard.type('const smoke = 1')
+  const typed = await page.evaluate(() => window.__jscadStudio.editor.getCode())
+  check(results, 'the editor accepts typing', typed === 'const smoke = 1', JSON.stringify(typed))
+
+  // restore the drone starter, and render it
+  await page.evaluate((code) => window.__jscadStudio.editor.setCode(code), original)
+  const requested = await page.evaluate(() => {
+    const button = document.getElementById('renderBtn')
+    if (button) {
+      button.click()
+      return true
+    }
+    return !!window.__jscadStudio.editor.render()
+  })
+  check(results, 'the render of the starter project is requested', !!requested)
+
+  const readPolys = async () => page.evaluate(() => {
+    const hud = document.getElementById('hud')
+    const match = hud ? hud.textContent.match(/(\d+)\s+polys/) : null
+    return match ? parseInt(match[1], 10) : 0
+  })
+
+  let polys = 0
+  try {
+    await page.waitForFunction(() => {
+      const hud = document.getElementById('hud')
+      if (!hud) return false
+      const match = hud.textContent.match(/(\d+)\s+polys/)
+      return match ? parseInt(match[1], 10) > 0 : false
+    }, undefined, { timeout: options.timeout })
+  } catch (e) {
+    polys = await readPolys()
+  }
+  if (!polys) polys = await readPolys()
+  check(results, 'the drone starter renders (polys > 0)', polys > 0, `${polys} polys`)
+}
+
 const runScenario = async (browser, scenario) => {
   const results = []
   const context = await browser.newContext({
@@ -189,6 +282,13 @@ const runScenario = async (browser, scenario) => {
   check(results, 'no error was reported', layout.errors.length === 0, layout.errors.join(' | '))
   check(results, 'no uncaught error', pageErrors.length === 0, pageErrors.join(' | '))
   check(results, 'no error in the console', consoleErrors.length === 0, consoleErrors.slice(0, 3).join(' | '))
+
+  // the editor, and the rendering of the starter project
+  try {
+    await checkEditor(page, results, scenario)
+  } catch (e) {
+    check(results, 'the editor works', false, e.message)
+  }
 
   if (options.screenshot) {
     const file = options.screenshot.includes('.png')

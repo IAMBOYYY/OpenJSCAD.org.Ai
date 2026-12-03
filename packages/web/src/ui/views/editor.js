@@ -25,6 +25,34 @@ let lastSyncedSource = ''
 const changeCallbacks = []
 
 /*
+ * Report an error to the application (and to the console).
+ */
+const reportError = (message, detail) => {
+  if (typeof window !== 'undefined' && typeof window.__jscadReportError === 'function') {
+    window.__jscadReportError(message, detail)
+  } else {
+    console.error(message, detail)
+  }
+}
+
+/*
+ * Show a message in the editor panel, when the editor cannot be started.
+ * The application must remain usable : the failure is visible, but it does
+ * not stop the other panels.
+ */
+const showEditorError = (message) => {
+  if (!wrapper) return
+  const notice = wrapper.querySelector('.editorError')
+  if (notice) {
+    notice.textContent = message
+    return
+  }
+  const element = html`<div class='editorError' role='alert'>${message}</div>`
+  const textarea = wrapper.querySelector('textarea')
+  wrapper.insertBefore(element, textarea)
+}
+
+/*
  * Create a file tree from the contents of the editor
  */
 const createFileTree = (source) => {
@@ -58,18 +86,36 @@ const createWrapper = (state, callbackToStream) => {
     wrapper.onkeydown = (e) => e.stopPropagation()
     wrapper.onkeyup = (e) => e.stopPropagation()
 
+    // the text area of the editor : it is retrieved explicitly, as the panel
+    // contains other elements (the toolbar of the snippets)
+    const textarea = wrapper.querySelector('textarea')
+    if (!textarea) {
+      editor = undefined
+      showEditorError('the editor could not be started: the text area is missing')
+      reportError('the editor could not be started', 'the text area of the editor panel is missing')
+      return wrapper
+    }
+
     // a small toolbar, with the snippets
     const toolbar = html`<div class='editorToolbar'>
       <button type='button' id='openSnippetsBtn' class='editorToolbarButton'>Snippets</button>
     </div>`
-    wrapper.insertBefore(toolbar, wrapper.firstChild)
+    wrapper.insertBefore(toolbar, textarea)
     toolbar.querySelector('#openSnippetsBtn').onclick = () => {
       const { openSnippetsDrawer } = require('./snippets')
       openSnippetsDrawer()
     }
 
     // and add the editor
-    editor = CodeMirror.fromTextArea(wrapper.firstChild, editorOptions)
+    try {
+      editor = CodeMirror.fromTextArea(textarea, editorOptions)
+    } catch (error) {
+      editor = undefined
+      const message = `the editor could not be started: ${error && error.message ? error.message : error}`
+      showEditorError(message)
+      reportError('the editor could not be started', error && error.stack ? error.stack : String(error))
+      return wrapper
+    }
 
     // the keyboard of a phone should not change the code
     const input = editor.getInputField()
@@ -198,8 +244,10 @@ const editorWrapper = (state, callbackToStream) => {
     // the appearance of the editor
     const fontSize = state.design && state.design.editorFontSize ? state.design.editorFontSize : 14
     el.style.setProperty('--editor-font-size', `${fontSize}px`)
-    editor.setOption('lineWrapping', !!(state.design && state.design.editorLineWrap))
-    editor.setOption('viewportMargin', 20)
+    if (editor) {
+      editor.setOption('lineWrapping', !!(state.design && state.design.editorLineWrap))
+      editor.setOption('viewportMargin', 20)
+    }
 
     let compileShortcut = state.shortcuts.find((shortcut) => shortcut.args === 'reevaluate')
     if (!compileShortcut) compileShortcut = { args: 'Shift-Enter' }
@@ -231,13 +279,16 @@ const editorWrapper = (state, callbackToStream) => {
       editorApi.render()
       return false
     }
-    editor.setOption('extraKeys', extraKeys)
 
-    editor.focus()
-    editor.scrollIntoView({ line: 0, ch: 0 })
-    // workaround to make content appear without clicking the editor after loading an example
-    // call the refresh in a setTimeout to force js to run it in the next global event loop
-    setTimeout(() => editor.refresh(), 0)
+    if (editor) {
+      editor.setOption('extraKeys', extraKeys)
+
+      editor.focus()
+      editor.scrollIntoView({ line: 0, ch: 0 })
+      // workaround to make content appear without clicking the editor after loading an example
+      // call the refresh in a setTimeout to force js to run it in the next global event loop
+      setTimeout(() => editor.refresh(), 0)
+    }
   } else {
     el.style.visibility = 'hidden'
   }
@@ -263,7 +314,7 @@ const editorWrapper = (state, callbackToStream) => {
         editorApi.setBaseline(source)
         lastSyncedMainPath = mainPath
         lastSyncedSource = source
-        setTimeout(() => editor.refresh(), 0)
+        if (editor) setTimeout(() => editor.refresh(), 0)
       }
     }
   }
