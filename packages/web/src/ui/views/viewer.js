@@ -18,14 +18,16 @@ const zoomSpeed = 0.08
 let render
 let viewerOptions
 let setupError
-let camera = perspectiveCamera.defaults
-let controls = orbitControls.defaults
+let reportedLoopError = false
+let camera = Object.assign({}, perspectiveCamera.defaults)
+let controls = Object.assign({}, orbitControls.defaults)
 let rotateDelta = [0, 0]
 let panDelta = [0, 0]
 let zoomDelta = 0
 let zoomToFit = false
 let updateView = true
 let needsResize = true
+let projectionDirty = true
 let projectionType = 'perspective'
 
 const cameraApi = () => {
@@ -200,32 +202,43 @@ const viewer = (state, i18n) => {
 
     // the heart of rendering, as themes, controls, etc change
     const updateAndRender = (timestamp) => {
+      window.requestAnimationFrame(updateAndRender)
+
       // do not waste battery when the tab is hidden
       if (typeof document !== 'undefined' && document.hidden) {
-        window.requestAnimationFrame(updateAndRender)
         return
       }
 
-      doRotatePanZoom()
+      try {
+        doRotatePanZoom()
 
-      if (updateView) {
-        const updated = orbitControls.update({ controls, camera })
-        controls = { ...controls, ...updated.controls }
-        updateView = controls.changed // for elasticity in rotate / zoom
+        if (updateView) {
+          const updated = orbitControls.update({ controls, camera })
+          controls = { ...controls, ...updated.controls }
+          updateView = controls.changed // for elasticity in rotate / zoom
 
-        camera.position = updated.camera.position
-        cameraApi().update(camera)
+          camera.position = updated.camera.position
+          cameraApi().update(camera)
 
-        needsResize = false
-        resize(el)
-        render(viewerOptions)
-      } else if (needsResize) {
-        // the canvas may have been resized by the layout
-        needsResize = false
-        if (resize(el)) render(viewerOptions)
+          needsResize = false
+          resize(el)
+          render(viewerOptions)
+        } else if (needsResize) {
+          // the canvas may have been resized by the layout
+          needsResize = false
+          if (resize(el)) render(viewerOptions)
+        }
+      } catch (error) {
+        // a failing frame must not stop the rendering loop
+        if (!reportedLoopError) {
+          reportedLoopError = true
+          if (typeof window !== 'undefined' && typeof window.__jscadReportError === 'function') {
+            window.__jscadReportError('the 3d viewer hit an error', error && error.stack ? error.stack : String(error))
+          } else {
+            console.error('the 3d viewer hit an error', error)
+          }
+        }
       }
-
-      window.requestAnimationFrame(updateAndRender)
     }
     window.requestAnimationFrame(updateAndRender)
   } else {
@@ -233,16 +246,14 @@ const viewer = (state, i18n) => {
     // themes, options, etc also change the viewer state
     const solids = (state.design.solids || []).filter((solid) => solid && (solid instanceof Object))
     const theme = getThemeViewer(state)
-    if (prevSolids) {
-      const color = theme.rendering.meshColor
-      const sameColor = sameColors(prevColor, color)
-      const sameSolids = compareSolids(solids, prevSolids)
-      if (!(sameSolids && sameColor)) {
-        prevEntities = entitiesFromSolids({ color }, solids)
-        prevColor = color
+    const color = theme.rendering.meshColor
+    const sameColor = sameColors(prevColor, color)
+    const sameSolids = prevSolids ? compareSolids(solids, prevSolids) : false
+    if (!(sameSolids && sameColor)) {
+      prevEntities = entitiesFromSolids({ color }, solids)
+      prevColor = color
 
-        zoomToFit = state.viewer.rendering.autoZoom
-      }
+      zoomToFit = !!(state.viewer.rendering && state.viewer.rendering.autoZoom)
     }
     prevSolids = solids
 
@@ -256,26 +267,42 @@ const viewer = (state, i18n) => {
     }
 
     viewerOptions.entities = [
-      state.viewer.grid.show ? grid : undefined,
-      state.viewer.axes.show ? axes : undefined,
+      (state.viewer.grid && state.viewer.grid.show) ? grid : undefined,
+      (state.viewer.axes && state.viewer.axes.show) ? axes : undefined,
       ...prevEntities
     ].filter((x) => x !== undefined)
 
     // special camera commands
-    if (state.viewer.camera.projectionType && state.viewer.camera.projectionType !== projectionType) {
-      projectionType = state.viewer.camera.projectionType
+    const cameraState = (state.viewer && state.viewer.camera) || {}
+    if (cameraState.projectionType && cameraState.projectionType !== projectionType) {
+      // switch between perspective & orthographic : the camera is rebuilt from
+      // the defaults of the new camera type, keeping the current point of view
+      projectionType = cameraState.projectionType
       const api = cameraApi()
+      const previous = camera
       camera = Object.assign({}, api.defaults)
-      camera.position = [150, -180, 233]
+      camera.position = previous.position || camera.position
+      camera.target = previous.target || camera.target
       controls = Object.assign({}, orbitControls.defaults)
       updateView = true
+      needsResize = true
+      projectionDirty = true
     }
-    if (state.viewer.camera.position !== '') {
-      const adjustment = cameras.camera.toPresetView(state.viewer.camera.position, { camera })
-      camera.position = adjustment.position
-      cameraApi().update(camera)
-
-      state.viewer.camera.position = ''
+    // a preset view was requested ('top', 'front', ...) : consume the request
+    // first, so a failure cannot block the viewer at the next update
+    const requestedView = cameraState.position
+    cameraState.position = ''
+    if (requestedView) {
+      try {
+        const adjustment = cameras.camera.toPresetView(requestedView, { camera })
+        camera.position = adjustment.position
+        cameraApi().update(camera)
+        updateView = true
+      } catch (error) {
+        if (typeof window !== 'undefined' && typeof window.__jscadReportError === 'function') {
+          window.__jscadReportError('the camera could not be set to the requested view', error && error.stack ? error.stack : String(error))
+        }
+      }
     }
     if (state.viewer.rendering) {
       controls.autoRotate.enabled = state.viewer.rendering.autoRotate
@@ -366,7 +393,8 @@ const resize = (viewerElement) => {
   const prevWidth = viewerElement.width
   const prevHeight = viewerElement.height
 
-  if (prevWidth !== width || prevHeight !== height) {
+  if (prevWidth !== width || prevHeight !== height || projectionDirty) {
+    projectionDirty = false
     viewerElement.width = width
     viewerElement.height = height
 

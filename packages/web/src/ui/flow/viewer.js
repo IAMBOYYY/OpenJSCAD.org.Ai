@@ -51,13 +51,17 @@ const reducers = {
   },
 
   toPresetView: (state, position) => {
+    if (position && typeof position === 'object') position = position.position
     const camera = Object.assign({}, state.viewer.camera, { position })
     const viewer = Object.assign({}, state.viewer, { camera })
     return { viewer }
   },
 
   setProjectionType: (state, projectionType) => {
-    const viewer = Object.assign({}, state.viewer, { camera: { projectionType } })
+    if (projectionType && typeof projectionType === 'object') projectionType = projectionType.projectionType
+    // the other fields of the camera (position, etc) are kept
+    const camera = Object.assign({}, state.viewer.camera, { projectionType })
+    const viewer = Object.assign({}, state.viewer, { camera })
     return { viewer }
   }
 
@@ -102,10 +106,12 @@ const actions = ({ sources }) => {
     .thru(withLatestFrom(reducers.toggleAutoZoom, sources.state))
     .map((data) => ({ type: 'toggleAutoZoom', state: data, sink: 'state' }))
 
-  // all other viewer actions, triggered from elsewhere
-  const otherActions = ['toPresetView']
+  // all other viewer actions, triggered from elsewhere (shortcuts, AI, etc).
+  // the actions which were already reduced (they carry a state) must not be
+  // processed again : only the raw actions ({ type, data }) are reduced here.
+  const otherActions = ['toPresetView', 'setProjectionType']
   const otherViewerActions$ = sources.actions
-    .filter((action) => otherActions.includes(action.type))
+    .filter((action) => otherActions.includes(action.type) && !action.sink)
     .thru(withLatestFrom((state, action) => reducers[action.type](state, action.data), sources.state))
     .map((data) => ({ type: 'otherActions', state: data, sink: 'state' }))
 
@@ -114,7 +120,10 @@ const actions = ({ sources }) => {
     sources.dom.select('#viewTopBtn').events('click').map(() => 'top'),
     sources.dom.select('#viewFrontBtn').events('click').map(() => 'front'),
     sources.dom.select('#viewSideBtn').events('click').map(() => 'right'),
-    sources.commands.filter((command) => command.type === 'toPresetView').map((command) => command.data)
+    sources.commands.filter((command) => command.type === 'toPresetView').map((command) => {
+      const data = command.data
+      return (data && typeof data === 'object') ? data.position : data
+    })
   ])
     .thru(withLatestFrom(reducers.toPresetView, sources.state))
     .map((data) => ({ type: 'toPresetView', state: data, sink: 'state' }))
