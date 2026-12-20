@@ -6,15 +6,29 @@ const { primitives, transforms, colors } = require('@jscad/modeling')
  */
 
 const toRgb = (value) => {
-  if (Array.isArray(value)) return value
-  if (typeof value === 'string' && value.indexOf('#') === 0) return colors.hexToRgb(value)
-  return colors.colorNameToRgb(value)
+  try {
+    if (Array.isArray(value)) return value
+    if (typeof value === 'string') {
+      const rgb = value.indexOf('#') === 0 ? colors.hexToRgb(value) : colors.colorNameToRgb(value)
+      if (Array.isArray(rgb)) return rgb
+    }
+  } catch (e) {
+    // fall through to the default color
+  }
+  // missing or invalid color : dark grey
+  return [0.2, 0.2, 0.2]
 }
+
+/*
+ * A safe round radius for roundedCuboid : strictly smaller than half of the
+ * smallest dimension, whatever the parameters.
+ */
+const safeRound = (radius, ...dimensions) => Math.min(radius, Math.min(...dimensions) / 2.001)
 
 const makeBody = (p, seg) => {
   const body = primitives.roundedCuboid({
     size: [p.length, p.width, p.height],
-    roundRadius: Math.min(p.height / 4, 10),
+    roundRadius: safeRound(Math.min(p.height / 4, 10), p.length, p.width, p.height),
     segments: seg
   })
   return colors.colorize(toRgb(p.bodyColor), body)
@@ -23,7 +37,7 @@ const makeBody = (p, seg) => {
 const makeCameraPod = (p, seg) => {
   const pod = primitives.roundedCuboid({
     size: [p.cameraLength, p.cameraWidth, p.cameraHeight],
-    roundRadius: 4,
+    roundRadius: safeRound(4, p.cameraLength, p.cameraWidth, p.cameraHeight),
     segments: seg
   })
   const lens = primitives.cylinder({
@@ -43,7 +57,7 @@ const makeCameraPod = (p, seg) => {
 const makeArm = (p, seg) => {
   const arm = primitives.roundedCuboid({
     size: [p.armLength, p.armWidth, p.armThickness],
-    roundRadius: p.armWidth / 3,
+    roundRadius: safeRound(p.armWidth / 3, p.armLength, p.armWidth, p.armThickness),
     segments: seg
   })
   const placed = transforms.translate([p.armLength / 2 - p.width / 4, 0, 0], arm)
@@ -62,7 +76,7 @@ const makeMotor = (p, seg) => {
 const makePropeller = (p, seg) => {
   const blade = primitives.roundedCuboid({
     size: [p.propLength, p.propWidth, p.propThickness],
-    roundRadius: p.propWidth / 4,
+    roundRadius: safeRound(p.propWidth / 4, p.propLength, p.propWidth, p.propThickness),
     segments: seg
   })
   const hub = primitives.cylinder({
@@ -82,7 +96,13 @@ const makePropeller = (p, seg) => {
 }
 
 const main = (params) => {
-  const p = params || {}
+  // merge the defaults of the parameters, so that missing values (old saved
+  // projects, direct calls, etc) never break the design
+  const defaults = {}
+  for (const def of getParameterDefinitions()) {
+    if (def.name && def.type !== 'group' && def.initial !== undefined) defaults[def.name] = def.initial
+  }
+  const p = Object.assign(defaults, params || {})
   const quality = p._quality === undefined ? 1 : p._quality
   const seg = Math.max(8, Math.round(32 * quality))
 
