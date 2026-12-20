@@ -201,14 +201,19 @@ const zoom = ({ controls, camera, speed = 1 }, zoomDelta = 0) => {
     if (newDistance > controls.limits.minDistance && newDistance < controls.limits.maxDistance) {
       scale += zoomDelta
     }
-    // for ortho cameras
+    // for ortho cameras : the view rectangle follows the distance, so that
+    // zooming (dolly) changes the apparent size of the scene
     if (camera.projectionType === 'orthographic') {
-      const distance = vec3.length(vec3.subtract([], camera.position, camera.target)) * 0.3
+      // the distance AFTER the zoom (scale is the effective scale, after the
+      // limits check) : the projection is updated with it, so the zoom effect
+      // is immediate
+      const distance = vec3.distance(camera.position, camera.target) * scale * 0.3
       const width = Math.tan(camera.fov) * distance * camera.aspect
       const height = Math.tan(camera.fov) * distance
 
       const projection = require('../cameras/orthographicCamera').setProjection(camera, { width, height })
-      camera = projection
+      // update the camera in place : position, target, etc must be kept
+      camera = Object.assign({}, camera, projection)
     }
 
     /* if (controls.autoAdjustPlanes) {
