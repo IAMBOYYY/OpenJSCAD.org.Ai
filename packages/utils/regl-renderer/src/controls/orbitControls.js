@@ -99,6 +99,17 @@ const update = ({ controls, camera }, output) => {
   theta += curThetaDelta
   phi += curPhiDelta
 
+  // pass smoothly over the poles instead of sticking : when the rotation goes
+  // over a pole, the angles are reflected (phi bounces back, theta turns by PI)
+  if (phi < 0) {
+    phi = -phi
+    theta += PI
+  }
+  if (phi > PI) {
+    phi = 2 * PI - phi
+    theta += PI
+  }
+
   // restrict phi to be betwee EPS and PI-EPS
   phi = max(EPS, min(PI - EPS, phi))
   // multiply by scaling effect and restrict radius to be between desired limits
