@@ -5,6 +5,7 @@ const posix = path.posix ? path.posix : path
 
 const getFileExtensionFromString = require('../utils/getFileExtensionFromString')
 const { combineParameterDefinitions, getParameterDefinitionsFromSource } = require('../parameters/getParameterDefinitionsFromSource')
+const wrapDesignApi = require('./wrapDesignApi')
 
 /* find matching path in inputs
  * @param  {} path
@@ -49,7 +50,8 @@ const makeWebRequire = (filesAndFolders, options) => {
     fakeFs: require('./makeFakeFs')(filesAndFolders)
   }
   const { apiMainPath, fakeFs } = Object.assign({}, defaults, options)
-  const apiModule = apiMainPath === '@jscad/modeling' ? require('@jscad/modeling') : require(apiMainPath)
+  // the design code is untrusted : it gets the tolerant version of the api
+  const apiModule = wrapDesignApi(apiMainPath === '@jscad/modeling' ? require('@jscad/modeling') : require(apiMainPath))
 
   // preset core modules
   // FIXME this list of modules should be an option, replacing apiMainPath
@@ -122,14 +124,15 @@ const makeWebRequire = (filesAndFolders, options) => {
               // NOTE: only firefox provides line and column numbers
               const lineNumber = e.lineNumber ? e.lineNumber - 2 : 0 // the call to Function (above) adds two lines
               const columnNumber = e.columnNumber ? e.columnNumber : 0
-              if (e.stack.startsWith('Object')) {
-                e.stack = `${e.stack}\nObject.<anonymous> (${fileName}:${lineNumber}:${columnNumber})`
+              let outError = e
+              if (outError.stack.startsWith('Object')) {
+                outError.stack = `${outError.stack}\nObject.<anonymous> (${fileName}:${lineNumber}:${columnNumber})`
               } else {
-                e = new SyntaxError(message, fileName, lineNumber)
-                e.columnNumber = columnNumber
-                e.stack = `Object.<anonymous> (${fileName}:${lineNumber}:${columnNumber})`
+                outError = new SyntaxError(message, fileName, lineNumber)
+                outError.columnNumber = columnNumber
+                outError.stack = `Object.<anonymous> (${fileName}:${lineNumber}:${columnNumber})`
               }
-              throw e
+              throw outError
             }
 
             const paramDefFromSource = content.includes('@jscad-params') ? getParameterDefinitionsFromSource(content, fileName) : []
