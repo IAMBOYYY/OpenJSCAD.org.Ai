@@ -84,8 +84,17 @@ const openProject = async (id) => {
   projects.setCurrentId(project.id)
   commands.send({ type: 'setProjectName', data: project.name })
   await waitFor(() => editorApi.isReady())
-  editorApi.setCode(project.code)
-  editorApi.setBaseline(project.code)
+  const code = await repairCode(project.code)
+  if (code !== project.code) {
+    // persist the repair, so the broken design is not loaded again
+    try {
+      await projects.saveProject(Object.assign({}, project, { code }))
+    } catch (e) {
+      // best effort : the repaired code is used anyway
+    }
+  }
+  editorApi.setCode(code)
+  editorApi.setBaseline(code)
   editorApi.render()
   await waitFor(() => getParamControls().length > 0)
   applyParamValuesToControls(project.paramValues)
@@ -214,6 +223,14 @@ const loadStarter = async () => {
 }
 
 /*
+ * The starter project of the old versions failed to render
+ * ('roundRadius must be smaller than the radius of all dimensions'), and the
+ * broken design was saved in the browsers. The known broken designs are
+ * repaired with the current starter code when they are loaded.
+ */
+const { repairCode } = require('../../utils/starterRepair')
+
+/*
  * Start up: open the last project, or create the starter project.
  */
 let persistenceNoticeShown = false
@@ -274,8 +291,9 @@ const offerDraftRestore = async () => {
   if (draftUpdated <= currentUpdated) return false
   const { showToastWithAction } = require('../views/toast')
   showToastWithAction('A newer draft was found', 'Restore draft', async () => {
-    editorApi.setCode(draft.code)
-    editorApi.setBaseline(draft.code)
+    const code = await repairCode(draft.code)
+    editorApi.setCode(code)
+    editorApi.setBaseline(code)
     editorApi.render()
     await projects.clearDraft()
     showToast('Draft restored', 'success')

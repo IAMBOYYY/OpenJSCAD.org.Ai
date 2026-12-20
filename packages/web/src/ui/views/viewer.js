@@ -168,12 +168,18 @@ const viewer = (state, i18n) => {
         zoomToFit = true
       })
 
+    // true when a gesture (rotate/pan/zoom) was applied on the current frame
+    let frameHadInput = false
+
     const doRotatePanZoom = () => {
+      frameHadInput = false
+
       if (rotateDelta[0] || rotateDelta[1]) {
         const updated = orbitControls.rotate({ controls, camera, speed: rotateSpeed }, rotateDelta)
         rotateDelta = [0, 0]
         controls = { ...controls, ...updated.controls }
         updateView = true
+        frameHadInput = true
       }
 
       if (panDelta[0] || panDelta[1]) {
@@ -182,6 +188,7 @@ const viewer = (state, i18n) => {
         camera.position = updated.camera.position
         camera.target = updated.camera.target
         updateView = true
+        frameHadInput = true
       }
 
       if (zoomDelta) {
@@ -189,12 +196,15 @@ const viewer = (state, i18n) => {
         controls = { ...controls, ...updated.controls }
         zoomDelta = 0
         updateView = true
+        frameHadInput = true
       }
 
       if (zoomToFit) {
         controls.zoomToFit.tightness = 1.5
         const updated = orbitControls.zoomToFit({ controls, camera, entities: prevEntities })
         controls = { ...controls, ...updated.controls }
+        // the camera must also be moved to the center of the model
+        if (updated.camera && updated.camera.target) camera.target = updated.camera.target
         zoomToFit = false
         updateView = true
       }
@@ -215,7 +225,10 @@ const viewer = (state, i18n) => {
         if (updateView) {
           const updated = orbitControls.update({ controls, camera })
           controls = { ...controls, ...updated.controls }
-          updateView = controls.changed // for elasticity in rotate / zoom
+          // the elasticity of rotate/zoom continues while the camera moves,
+          // and a frame with user input must always be rendered (the camera
+          // barely moves at the poles, but the orientation changes)
+          updateView = controls.changed || frameHadInput
 
           camera.position = updated.camera.position
           cameraApi().update(camera)
@@ -266,6 +279,9 @@ const viewer = (state, i18n) => {
       updateView = true
     }
 
+    // the renderer always follows the current camera object
+    viewerOptions.camera = camera
+
     viewerOptions.entities = [
       (state.viewer.grid && state.viewer.grid.show) ? grid : undefined,
       (state.viewer.axes && state.viewer.axes.show) ? axes : undefined,
@@ -284,6 +300,8 @@ const viewer = (state, i18n) => {
       camera.position = previous.position || camera.position
       camera.target = previous.target || camera.target
       controls = Object.assign({}, orbitControls.defaults)
+      // the renderer must follow the new camera object (the old one is stale)
+      if (viewerOptions) viewerOptions.camera = camera
       updateView = true
       needsResize = true
       projectionDirty = true

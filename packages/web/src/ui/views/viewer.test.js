@@ -32,6 +32,18 @@ window.HTMLCanvasElement.prototype.getBoundingClientRect = function () {
 window.devicePixelRatio = 1
 Object.defineProperty(document, 'hidden', { value: false, configurable: true })
 
+// browser-env MouseEvents have no pageX/pageY : map them to clientX/clientY
+if (window.MouseEvent && window.MouseEvent.prototype && window.MouseEvent.prototype.pageX === undefined) {
+  Object.defineProperty(window.MouseEvent.prototype, 'pageX', {
+    get: function () { return (this.clientX || 0) + (window.pageXOffset || 0) },
+    configurable: true
+  })
+  Object.defineProperty(window.MouseEvent.prototype, 'pageY', {
+    get: function () { return (this.clientY || 0) + (window.pageYOffset || 0) },
+    configurable: true
+  })
+}
+
 // requestAnimationFrame is a queue, pumped by hand : no timers, tests stay fast
 let rafQueue = []
 window.requestAnimationFrame = (fn) => { rafQueue.push(fn); return rafQueue.length }
@@ -47,7 +59,19 @@ const pumpFrames = (n) => {
 
 // ---------- fake regl ----------
 const draws = []
-const fakeRegl = () => (params) => { draws.push(params) }
+const fakeRegl = () => (params) => {
+  // snapshot the camera at draw time : the live camera keeps changing
+  draws.push({
+    camera: params && params.camera
+      ? {
+          position: Array.from(params.camera.position || []),
+          target: Array.from(params.camera.target || []),
+          view: Array.from(params.camera.view || []),
+          projection: Array.from(params.camera.projection || [])
+        }
+      : undefined
+  })
+}
 fakeRegl.buffer = () => ({})
 fakeRegl.elements = () => ({})
 fakeRegl.clear = () => {}
@@ -62,6 +86,10 @@ require.cache[reglPath] = { id: reglPath, filename: reglPath, loaded: true, expo
 const viewer = require('./viewer')
 const i18nFake = (x) => x
 i18nFake.translate = (x) => x
+
+// the gestures are attached once (during the setup) : the events must go to
+// the canvas of the FIRST call
+let gestureTarget
 
 const makeState = () => ({
   design: {
@@ -88,12 +116,32 @@ const makeState = () => ({
   status: {}
 })
 
-// the camera used at the last draw
+// the camera used at the last draw (snapshotted at draw time)
 const lastCamera = () => {
   for (let i = draws.length - 1; i >= 0; i--) {
     if (draws[i] && draws[i].camera) return draws[i].camera
   }
   return undefined
+}
+
+// simulate a drag on the viewer (the gestures need mouse events with points)
+const drag = async (el, from, to) => {
+  const mouse = (type, x, y) => {
+    const evt = new window.MouseEvent(type, {
+      bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0
+    })
+    // browser-env MouseEvents have no pageX/pageY : set them on the instance
+    Object.defineProperty(evt, 'pageX', { value: x, configurable: true })
+    Object.defineProperty(evt, 'pageY', { value: y, configurable: true })
+    return evt
+  }
+  el.dispatchEvent(mouse('mousedown', from[0], from[1]))
+  for (let i = 1; i <= 5; i++) {
+    el.dispatchEvent(mouse('mousemove', from[0] + (to[0] - from[0]) * i / 5, from[1] + (to[1] - from[1]) * i / 5))
+  }
+  el.dispatchEvent(mouse('mouseup', to[0], to[1]))
+  // the gesture streams process the events asynchronously : let them settle
+  await new Promise((resolve) => setTimeout(resolve, 10))
 }
 
 const allFinite = (values) => Array.from(values || []).every((x) => typeof x !== 'number' || isFinite(x))
@@ -102,17 +150,18 @@ test.beforeEach((t) => {
   draws.length = 0
 })
 
-test.serial('the viewer renders the solids', (t) => {
+test.serial('the viewer renders the solids', async (t) => {
   const state = makeState()
   const { cube } = require('@jscad/modeling').primitives
   state.design.solids = [cube({ size: 10 })]
 
   const el = viewer(state, i18nFake)
+  gestureTarget = el // the gestures are attached to the first canvas
   t.truthy(el)
-  pumpFrames(2)
+  await pumpFrames(2)
   viewer(state, i18nFake) // solids known
   viewer(state, i18nFake) // entities generated
-  pumpFrames(2)
+  await pumpFrames(2)
 
   t.true(draws.length > 0)
   const camera = lastCamera()
@@ -122,17 +171,18 @@ test.serial('the viewer renders the solids', (t) => {
   t.true(allFinite(camera.projection))
 })
 
-test.serial('the preset views move the camera (and survive unknown names)', (t) => {
+test.serial('the preset views move the camera (and survive unknown names)', async (t) => {
   const state = makeState()
   const el = viewer(state, i18nFake)
   t.truthy(el)
-  pumpFrames(1)
+  await pumpFrames(1)
 
   state.viewer.camera.position = 'top'
   viewer(state, i18nFake)
-  pumpFrames(2)
+  await pumpFrames(2)
   let camera = lastCamera()
   t.true(camera.position[2] > 0, 'top view : the camera is above the target')
+  t.true(Math.abs(camera.position[0]) < 1 && Math.abs(camera.position[1]) < 1, 'top view : the camera is at the pole')
 
   // the request is consumed : the state must not block the next updates
   t.is(state.viewer.camera.position, '')
@@ -141,28 +191,28 @@ test.serial('the preset views move the camera (and survive unknown names)', (t) 
   state.viewer.camera.position = 'iso'
   t.notThrows(() => viewer(state, i18nFake))
   t.is(state.viewer.camera.position, '')
-  pumpFrames(2)
+  await pumpFrames(2)
   camera = lastCamera()
   t.true(allFinite(camera.position))
   t.true(allFinite(camera.view))
 
   state.viewer.camera.position = 'front'
   viewer(state, i18nFake)
-  pumpFrames(2)
+  await pumpFrames(2)
   camera = lastCamera()
   t.true(camera.position[1] > 0, 'front view applied after the unknown one')
 })
 
-test.serial('the projection switch keeps a working camera', (t) => {
+test.serial('the projection switch keeps a working camera', async (t) => {
   const state = makeState()
   const el = viewer(state, i18nFake)
   t.truthy(el)
-  pumpFrames(1)
+  await pumpFrames(1)
 
   // perspective -> orthographic
   state.viewer.camera.projectionType = 'orthographic'
   t.notThrows(() => viewer(state, i18nFake))
-  pumpFrames(3)
+  await pumpFrames(3)
   let camera = lastCamera()
   t.truthy(camera, 'still drawing in orthographic')
   t.true(allFinite(camera.projection), 'the orthographic projection is finite')
@@ -172,14 +222,14 @@ test.serial('the projection switch keeps a working camera', (t) => {
   // preset views work in orthographic
   state.viewer.camera.position = 'top'
   viewer(state, i18nFake)
-  pumpFrames(2)
+  await pumpFrames(2)
   camera = lastCamera()
   t.true(camera.position[2] > 0, 'top view applied in orthographic')
 
   // orthographic -> perspective
   state.viewer.camera.projectionType = 'perspective'
   t.notThrows(() => viewer(state, i18nFake))
-  pumpFrames(3)
+  await pumpFrames(3)
   camera = lastCamera()
   t.truthy(camera, 'still drawing in perspective')
   t.true(allFinite(camera.projection), 'the perspective projection is finite')
@@ -190,7 +240,68 @@ test.serial('the projection switch keeps a working camera', (t) => {
   state.design.solids = [cube({ size: 30 })]
   viewer(state, i18nFake)
   viewer(state, i18nFake)
-  pumpFrames(2)
+  await pumpFrames(2)
   camera = lastCamera()
   t.true(allFinite(camera.position))
+})
+
+test.serial('the rendered camera follows the real one after a projection switch', async (t) => {
+  const state = makeState()
+  const el = viewer(state, i18nFake)
+  t.truthy(el)
+  await pumpFrames(1)
+
+  state.viewer.camera.projectionType = 'orthographic'
+  viewer(state, i18nFake)
+  await pumpFrames(2)
+
+  // the top view must reach the RENDERED camera (the renderer must not keep
+  // drawing with the stale camera of the previous projection)
+  state.viewer.camera.position = 'top'
+  viewer(state, i18nFake)
+  await pumpFrames(2)
+  const camera = lastCamera()
+  t.truthy(camera)
+  t.true(Math.abs(camera.position[0]) < 1, `x is at the pole (got ${camera.position[0]})`)
+  t.true(Math.abs(camera.position[1]) < 1, `y is at the pole (got ${camera.position[1]})`)
+  t.true(camera.position[2] > 0, `z is above the target (got ${camera.position[2]})`)
+})
+
+test.serial('the view can be rotated after a preset view (no sticking)', async (t) => {
+  const state = makeState()
+  const el = viewer(state, i18nFake)
+  t.truthy(el)
+  await pumpFrames(1)
+
+  // park at the pole (the 'stuck' case)
+  state.viewer.camera.position = 'top'
+  viewer(state, i18nFake)
+  await await pumpFrames(2)
+  const before = lastCamera()
+  t.truthy(before)
+
+  // drag to rotate : the camera or the view must change
+  await drag(gestureTarget, [400, 300], [520, 380])
+  await await pumpFrames(3)
+  const after = lastCamera()
+  t.truthy(after)
+
+  const positionMoved = JSON.stringify(before.position) !== JSON.stringify(after.position)
+  const viewMoved = JSON.stringify(before.view) !== JSON.stringify(after.view)
+  t.true(positionMoved || viewMoved, 'the view is stuck after the preset')
+
+  // and the same in orthographic
+  state.viewer.camera.projectionType = 'orthographic'
+  viewer(state, i18nFake)
+  await await pumpFrames(2)
+  state.viewer.camera.position = 'top'
+  viewer(state, i18nFake)
+  await await pumpFrames(2)
+  const beforeOrtho = lastCamera()
+  await drag(gestureTarget, [400, 300], [500, 360])
+  await await pumpFrames(3)
+  const afterOrtho = lastCamera()
+  const orthoMoved = JSON.stringify(beforeOrtho.position) !== JSON.stringify(afterOrtho.position) ||
+    JSON.stringify(beforeOrtho.view) !== JSON.stringify(afterOrtho.view)
+  t.true(orthoMoved, 'the view is stuck in orthographic')
 })
