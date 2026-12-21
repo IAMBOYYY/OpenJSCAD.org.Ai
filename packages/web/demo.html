@@ -284,7 +284,21 @@
       // in safe mode, the service worker is not registered (see the head)
       if (!window.__JSCAD_SAFE__ && 'serviceWorker' in navigator && location.protocol !== 'file:') {
         window.addEventListener('load', () => {
-          navigator.serviceWorker.register('./sw.js').catch(() => undefined)
+          navigator.serviceWorker.register('./sw.js').then((registration) => {
+            // look for a newer version regularly : a page that stays open
+            // would otherwise keep running the old application forever.
+            // when a new service worker takes over, reload once.
+            var hadController = !!navigator.serviceWorker.controller
+            var reloaded = false
+            navigator.serviceWorker.addEventListener('controllerchange', () => {
+              if (!hadController || reloaded) return
+              reloaded = true
+              window.location.reload()
+            })
+            var checkForUpdate = () => { registration.update().catch(() => undefined) }
+            checkForUpdate()
+            setInterval(checkForUpdate, 60000)
+          }).catch(() => undefined)
         })
       }
     </script>
