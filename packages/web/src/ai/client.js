@@ -77,6 +77,35 @@ const readStream = async (response, adapter, onToken) => {
 }
 
 /*
+ * Send a request to a provider, directly or through the proxy.
+ *
+ * mode 'always' prefers the proxy (the provider blocks the browser), 'auto'
+ * prefers the direct call and falls back to the proxy (CORS). When the
+ * preferred way fails, the other one is tried : a broken proxy must not
+ * break the whole AI panel, and vice versa.
+ */
+const sendWithFallback = async (request, signal, mode) => {
+  if (isLocalUrl(request.url)) {
+    return send(request, signal, false)
+  }
+  const viaProxy = () => send(buildProxyRequest(request), signal, true)
+  const direct = () => send(request, signal, false)
+  const primary = mode === 'always' ? viaProxy : direct
+  const secondary = mode === 'always' ? direct : (mode === 'never' ? undefined : viaProxy)
+  try {
+    return await primary()
+  } catch (error) {
+    if (!secondary) throw error
+    try {
+      return await secondary()
+    } catch (e) {
+      // the error of the preferred way is the meaningful one
+      throw error
+    }
+  }
+}
+
+/*
  * Send a chat request to a provider.
  *
  * options: { provider, apiKey, model, messages, images, system, temperature,
@@ -103,23 +132,7 @@ const chat = async (options) => {
     extraHeaders: provider.headers
   })
 
-  const useProxy = mode === 'always' || (mode === 'auto' && !isLocalUrl(request.url))
-
-  let response
-  if (useProxy) {
-    response = await send(buildProxyRequest(request), signal, true)
-  } else {
-    try {
-      response = await send(request, signal, false)
-    } catch (error) {
-      // a network error is most likely a CORS problem : retry via the proxy
-      if (mode === 'auto' && error.status === undefined && !isLocalUrl(request.url)) {
-        response = await send(buildProxyRequest(request), signal, true)
-      } else {
-        throw error
-      }
-    }
-  }
+  const response = await sendWithFallback(request, signal, mode)
 
   if (stream) {
     const text = await readStream(response, adapter, onToken)
@@ -141,12 +154,7 @@ const listModels = async (provider, apiKey) => {
 
   const request = adapter.modelsRequest({ provider, apiKey, extraHeaders: provider.headers })
 
-  let response
-  if (mode === 'always' || (mode === 'auto' && !isLocalUrl(request.url))) {
-    response = await send(buildProxyRequest(request), undefined, true)
-  } else {
-    response = await send(request, undefined, false)
-  }
+  const response = await sendWithFallback(request, undefined, mode)
 
   const json = await response.json()
   return adapter.parseModels(json)
@@ -156,7 +164,14 @@ const listModels = async (provider, apiKey) => {
  * A tiny request, to check the key and the connection.
  */
 const testConnection = async (provider, apiKey) => {
-  const model = provider.defaultModel || 'test'
+  // the model to test with : the default one of the provider, or the first
+  // one of the list. Never a made up name (the test would always fail).
+  let model = provider.defaultModel || ''
+  if (!model) {
+    const models = await listModels(provider, apiKey).catch(() => [])
+    model = models.length ? models[0].id : ''
+  }
+  if (!model) throw new Error('no model available : set a default model for this provider')
   const result = await chat({
     provider,
     apiKey,

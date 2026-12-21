@@ -5,10 +5,15 @@
     "adapter": "gemini",
     "baseUrl": "https://generativelanguage.googleapis.com/v1beta",
     "keyUrl": "https://aistudio.google.com/apikey",
+    "defaultModel": "gemini-2.5-flash",
     "free": "free tier (limits apply)",
     "vision": true,
     "proxy": "auto",
-    "aliases": ["gemini", "g", "google"]
+    "aliases": [
+      "gemini",
+      "g",
+      "google"
+    ]
   },
   {
     "id": "openai",
@@ -16,21 +21,29 @@
     "adapter": "openai-compatible",
     "baseUrl": "https://api.openai.com/v1",
     "keyUrl": "https://platform.openai.com/api-keys",
+    "defaultModel": "gpt-4o-mini",
     "free": "paid",
     "vision": true,
     "proxy": "auto",
-    "aliases": ["gpt", "openai"]
+    "aliases": [
+      "gpt",
+      "openai"
+    ]
   },
   {
     "id": "anthropic",
     "name": "Anthropic Claude",
-    "adapter": "anthropionic",
+    "adapter": "anthropic",
     "baseUrl": "https://api.anthropic.com/v1",
     "keyUrl": "https://console.anthropic.com/settings/keys",
+    "defaultModel": "claude-sonnet-4-5",
     "free": "paid",
     "vision": true,
     "proxy": "auto",
-    "aliases": ["claude", "anthropic"]
+    "aliases": [
+      "claude",
+      "anthropic"
+    ]
   },
   {
     "id": "openrouter",
@@ -38,10 +51,14 @@
     "adapter": "openai-compatible",
     "baseUrl": "https://openrouter.ai/api/v1",
     "keyUrl": "https://openrouter.ai/keys",
+    "defaultModel": "openai/gpt-4o-mini",
     "free": "many free models (limits apply)",
     "vision": true,
     "proxy": "auto",
-    "aliases": ["router", "or"]
+    "aliases": [
+      "router",
+      "or"
+    ]
   },
   {
     "id": "nvidia",
@@ -49,10 +66,14 @@
     "adapter": "openai-compatible",
     "baseUrl": "https://integrate.api.nvidia.com/v1",
     "keyUrl": "https://build.nvidia.com",
+    "defaultModel": "meta/llama-3.3-70b-instruct",
     "free": "free credits (limits apply)",
     "vision": false,
     "proxy": "always",
-    "aliases": ["nvidia", "nv"]
+    "aliases": [
+      "nvidia",
+      "nv"
+    ]
   },
   {
     "id": "xai",
@@ -60,10 +81,14 @@
     "adapter": "openai-compatible",
     "baseUrl": "https://api.x.ai/v1",
     "keyUrl": "https://console.x.ai",
+    "defaultModel": "grok-2",
     "free": "paid",
     "vision": true,
     "proxy": "auto",
-    "aliases": ["grok", "xai"]
+    "aliases": [
+      "grok",
+      "xai"
+    ]
   },
   {
     "id": "groq",
@@ -71,10 +96,13 @@
     "adapter": "openai-compatible",
     "baseUrl": "https://api.groq.com/openai/v1",
     "keyUrl": "https://console.groq.com/keys",
+    "defaultModel": "llama-3.3-70b-versatile",
     "free": "free tier (limits apply)",
     "vision": false,
     "proxy": "auto",
-    "aliases": ["groq"]
+    "aliases": [
+      "groq"
+    ]
   },
   {
     "id": "cerebras",
@@ -82,10 +110,13 @@
     "adapter": "openai-compatible",
     "baseUrl": "https://api.cerebras.ai/v1",
     "keyUrl": "https://cloud.cerebras.ai",
+    "defaultModel": "llama-3.3-70b",
     "free": "free tier (limits apply)",
     "vision": false,
     "proxy": "auto",
-    "aliases": ["cerebras"]
+    "aliases": [
+      "cerebras"
+    ]
   },
   {
     "id": "mistral",
@@ -93,10 +124,13 @@
     "adapter": "openai-compatible",
     "baseUrl": "https://api.mistral.ai/v1",
     "keyUrl": "https://console.mistral.ai/api-keys",
+    "defaultModel": "mistral-small-latest",
     "free": "experiment tier (limits apply)",
     "vision": true,
     "proxy": "auto",
-    "aliases": ["mistral"]
+    "aliases": [
+      "mistral"
+    ]
   },
   {
     "id": "deepseek",
@@ -104,10 +138,13 @@
     "adapter": "openai-compatible",
     "baseUrl": "https://api.deepseek.com/v1",
     "keyUrl": "https://platform.deepseek.com/api_keys",
+    "defaultModel": "deepseek-chat",
     "free": "cheap",
     "vision": false,
     "proxy": "auto",
-    "aliases": ["deepseek"]
+    "aliases": [
+      "deepseek"
+    ]
   },
   {
     "id": "together",
@@ -115,10 +152,13 @@
     "adapter": "openai-compatible",
     "baseUrl": "https://api.together.xyz/v1",
     "keyUrl": "https://api.together.ai/settings/api-keys",
+    "defaultModel": "meta-llama/Llama-3.3-70B-Instruct-Turbo",
     "free": "paid",
     "vision": true,
     "proxy": "auto",
-    "aliases": ["together"]
+    "aliases": [
+      "together"
+    ]
   },
   {
     "id": "huggingface",
@@ -126,10 +166,14 @@
     "adapter": "openai-compatible",
     "baseUrl": "https://router.huggingface.co/v1",
     "keyUrl": "https://huggingface.co/settings/tokens",
+    "defaultModel": "meta-llama/Llama-3.3-70B-Instruct",
     "free": "free credits (limits apply)",
     "vision": true,
     "proxy": "auto",
-    "aliases": ["hf", "huggingface"]
+    "aliases": [
+      "hf",
+      "huggingface"
+    ]
   },
   {
     "id": "sambanova",
@@ -137,10 +181,14 @@
     "adapter": "openai-compatible",
     "baseUrl": "https://api.sambanova.ai/v1",
     "keyUrl": "https://cloud.sambanova.ai/apis",
+    "defaultModel": "Meta-Llama-3.3-70B-Instruct",
     "free": "free tier (limits apply)",
     "vision": false,
     "proxy": "auto",
-    "aliases": ["samba", "sambanova"]
+    "aliases": [
+      "samba",
+      "sambanova"
+    ]
   },
   {
     "id": "custom",
@@ -148,9 +196,14 @@
     "adapter": "openai-compatible",
     "baseUrl": "http://localhost:11434/v1",
     "keyUrl": "",
+    "defaultModel": "",
     "free": "local",
     "vision": false,
     "proxy": "never",
-    "aliases": ["custom", "local", "ollama"]
+    "aliases": [
+      "custom",
+      "local",
+      "ollama"
+    ]
   }
 ]

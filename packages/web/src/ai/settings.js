@@ -114,7 +114,7 @@ const getProviders = () => {
     const stored = settings.providers[provider.id] || {}
     return Object.assign({}, provider, {
       enabled: stored.enabled === undefined ? true : stored.enabled,
-      defaultModel: stored.defaultModel || '',
+      defaultModel: stored.defaultModel || provider.defaultModel || '',
       aliases: stored.aliases || provider.aliases || [],
       headers: stored.headers || {},
       proxy: stored.proxy || provider.proxy || 'auto',
