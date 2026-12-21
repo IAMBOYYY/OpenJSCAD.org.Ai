@@ -91,18 +91,22 @@ const renderMessage = (message) => {
     header.appendChild(create('span', 'chatBadge', provider ? provider.name : message.provider))
     if (message.model) header.appendChild(create('span', 'chatModel', message.model))
   }
-  const tokenCount = estimateTokens(message.content)
+  const content = typeof message.content === 'string' ? message.content : (message.text || '')
+  const tokenCount = estimateTokens(content)
   if (tokenCount) header.appendChild(create('span', 'chatTokens', `~${tokenCount} tokens`))
   bubble.appendChild(header)
 
   const body = create('div', 'chatMessageBody')
-  const parts = splitParts(message.content || '')
+  const parts = splitParts(content)
   if (!parts.length) {
-    body.textContent = message.content || ''
+    body.textContent = content || (message.role === 'assistant' ? 'The provider returned an empty answer.' : '')
   }
   parts.forEach((part) => {
     if (part.type === 'text') {
-      if (part.text.trim()) body.appendChild(create('div', 'chatText', part.text.trim()))
+      if (part.text.trim()) {
+        const waitingText = part.text.trim().indexOf('Waiting for ') === 0 ? 'chatText chatWaiting' : 'chatText'
+        body.appendChild(create('div', waitingText, part.text.trim()))
+      }
       return
     }
     const pre = create('pre', 'chatCode')
@@ -133,11 +137,12 @@ const renderMessage = (message) => {
   })
   bubble.appendChild(body)
 
-  if (message.role === 'assistant') {
+  const waiting = content.indexOf('Waiting for ') === 0
+  if (message.role === 'assistant' && content.trim() && !waiting) {
     const actions = create('div', 'chatMessageActions')
     actions.appendChild(button('Copy', 'chatSmallButton', async () => {
       try {
-        await navigator.clipboard.writeText(message.content || '')
+        await navigator.clipboard.writeText(content)
         showToast('Copied', 'success')
       } catch (e) {
         showToast('The clipboard is not available', 'error')
@@ -210,10 +215,9 @@ const context = {
   },
 
   updateAssistant: (id, text) => {
-    const history = chatModule.getHistory(context.getProjectId())
-    const message = history.find((item) => item.id === id)
+    const value = text === undefined || text === null ? '' : String(text)
+    const message = chatModule.updateMessage(context.getProjectId(), id, { content: value })
     if (!message) return
-    message.content = text
     const bubble = messagesElement.querySelector(`[data-message-id='${id}']`)
     if (bubble) {
       const replacement = renderMessage(message)
@@ -224,7 +228,7 @@ const context = {
   getMessageText: (id) => {
     const history = chatModule.getHistory(context.getProjectId())
     const message = history.find((item) => item.id === id)
-    return message ? message.content || '' : ''
+    return message ? message.content || message.text || '' : ''
   },
 
   showError: (message, suggestions) => {
@@ -298,8 +302,9 @@ const context = {
         bubble.remove()
       }))
     })
+    const pipelineId = 'pipeline'
     actions.appendChild(button('the pipeline', 'chatSmallButton', () => {
-      callback('pipeline')
+      callback(pipelineId)
       bubble.remove()
     }))
     bubble.appendChild(actions)

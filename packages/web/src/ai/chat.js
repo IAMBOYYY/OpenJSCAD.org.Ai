@@ -73,6 +73,9 @@ const addMessage = (projectId, message) => {
   const key = projectKey(projectId)
   if (!histories[key]) histories[key] = []
   const entry = Object.assign({ id: `message-${Date.now()}-${Math.floor(Math.random() * 1000)}`, createdAt: new Date().toISOString() }, message)
+  // the displayed and persisted field is `content` (some callers pass `text`)
+  if (entry.content === undefined && entry.text !== undefined) entry.content = entry.text
+  if (entry.text === undefined && entry.content !== undefined) entry.text = entry.content
   histories[key].push(entry)
   if (histories[key].length > MAX_MESSAGES) histories[key].shift()
   saveHistory(key)
@@ -83,9 +86,16 @@ const updateMessage = (projectId, id, changes) => {
   const list = histories[projectKey(projectId)] || []
   const entry = list.find((message) => message.id === id)
   if (!entry) return undefined
-  Object.assign(entry, changes)
+  const patch = Object.assign({}, changes)
+  if (patch.text !== undefined && patch.content === undefined) patch.content = patch.text
+  Object.assign(entry, patch)
+  if (Object.keys(patch).length) saveHistory(projectId)
   return entry
 }
+
+const waitingText = (provider) => `Waiting for ${provider ? provider.name : 'the provider'}…`
+
+const emptyAnswerText = (provider) => `${provider ? provider.name : 'The provider'} returned an empty answer. Try again, or choose another model.`
 
 const clearHistory = (projectId) => {
   const key = projectKey(projectId)
@@ -386,8 +396,9 @@ const runChat = async (parsed, context, options) => {
   // the images are only sent to the providers which support them
   const images = provider.vision ? (opts.images || context.getImages()) : []
 
-  const bubble = context.addAssistant({ provider: provider.id, model: resolved.model, text: '' })
+  const bubble = context.addAssistant({ provider: provider.id, model: resolved.model, content: waitingText(provider), text: '' })
   context.setBusy(true)
+  let streamed = ''
 
   try {
     const result = await sendToProvider({
@@ -397,15 +408,15 @@ const runChat = async (parsed, context, options) => {
       images,
       system: opts.system || prompts.getSystemPrompt(settings.ai),
       onToken: (token) => {
-        const current = updateMessage(projectId, bubble.id, {})
-        const text = `${current ? current.text : ''}${token}`
-        updateMessage(projectId, bubble.id, { text })
-        context.updateAssistant(bubble.id, text)
+        streamed += token
+        updateMessage(projectId, bubble.id, { text: streamed })
+        context.updateAssistant(bubble.id, streamed)
       },
       signal: context.getSignal()
     })
 
-    const text = result.text || context.getMessageText(bubble.id)
+    const received = result.text || streamed
+    const text = received && received.trim() ? received : emptyAnswerText(provider)
     updateMessage(projectId, bubble.id, { text, usage: result.usage })
     context.updateAssistant(bubble.id, text)
 
@@ -416,10 +427,12 @@ const runChat = async (parsed, context, options) => {
       await applyCode(code, `before AI: ${parsed.text.slice(0, 60)}`, context)
     }
   } catch (error) {
+    const current = streamed || context.getMessageText(bubble.id)
+    const waiting = !current || current === waitingText(provider)
     if (error.name === 'AbortError') {
-      context.updateAssistant(bubble.id, `${context.getMessageText(bubble.id)}\n[stopped]`)
+      context.updateAssistant(bubble.id, waiting ? 'Stopped.' : `${current}\n[stopped]`)
     } else {
-      context.updateAssistant(bubble.id, `${context.getMessageText(bubble.id)}\n[error: ${error.message}]`)
+      context.updateAssistant(bubble.id, waiting ? `[error: ${error.message}]` : `${current}\n[error: ${error.message}]`)
       context.showError(error.message)
     }
   } finally {
@@ -461,8 +474,9 @@ const runChain = async (parsed, context) => {
 
     const history = getHistory(projectId)
     const messages = buildMessages(history, text, context)
-    const bubble = context.addAssistant({ provider: provider.id, model: segment.model || resolved.model, text: '' })
+    const bubble = context.addAssistant({ provider: provider.id, model: segment.model || resolved.model, content: waitingText(provider), text: '' })
     context.setBusy(true)
+    let streamed = ''
 
     try {
       const result = await sendToProvider({
@@ -472,16 +486,19 @@ const runChain = async (parsed, context) => {
         images: provider.vision ? images : [],
         system: prompts.getSystemPrompt(settings.ai),
         onToken: (token) => {
-          const current = updateMessage(projectId, bubble.id, {})
-          const text2 = `${current ? current.text : ''}${token}`
-          updateMessage(projectId, bubble.id, { text: text2 })
-          context.updateAssistant(bubble.id, text2)
+          streamed += token
+          updateMessage(projectId, bubble.id, { text: streamed })
+          context.updateAssistant(bubble.id, streamed)
         },
         signal: context.getSignal()
       })
-      previous = result.text || context.getMessageText(bubble.id)
+      const received = result.text || streamed
+      previous = received && received.trim() ? received : emptyAnswerText(provider)
       context.updateAssistant(bubble.id, previous)
     } catch (error) {
+      const current = streamed || context.getMessageText(bubble.id)
+      const waiting = !current || current === waitingText(provider)
+      context.updateAssistant(bubble.id, waiting ? `[error: ${error.message}]` : `${current}\n[error: ${error.message}]`)
       context.showError(error.message)
       context.setBusy(false)
       return
@@ -506,8 +523,9 @@ const runPipelineRequest = async (text, context) => {
     runChat: async (options) => {
       const provider = getProvider(options.provider)
       if (!provider) throw new Error(`Unknown provider: ${options.provider}`)
-      const bubble = context.addAssistant({ provider: provider.id, model: options.model, text: '' })
+      const bubble = context.addAssistant({ provider: provider.id, model: options.model, content: waitingText(provider), text: '' })
       context.setBusy(true)
+      let streamed = ''
       try {
         const response = await sendToProvider({
           provider,
@@ -516,15 +534,21 @@ const runPipelineRequest = async (text, context) => {
           images: provider.vision ? options.images : [],
           system: options.system,
           onToken: (token) => {
-            const current = updateMessage(projectId, bubble.id, {})
-            const text2 = `${current ? current.text : ''}${token}`
-            updateMessage(projectId, bubble.id, { text: text2 })
-            context.updateAssistant(bubble.id, text2)
+            streamed += token
+            updateMessage(projectId, bubble.id, { text: streamed })
+            context.updateAssistant(bubble.id, streamed)
           },
           signal: context.getSignal()
         })
-        context.updateAssistant(bubble.id, response.text)
-        return response.text
+        const received = response.text || streamed
+        context.updateAssistant(bubble.id, received && received.trim() ? received : emptyAnswerText(provider))
+        return received || ''
+      } catch (error) {
+        const current = streamed || context.getMessageText(bubble.id)
+        const waiting = !current || current === waitingText(provider)
+        context.updateAssistant(bubble.id, waiting ? `[error: ${error.message}]` : `${current}\n[error: ${error.message}]`)
+        context.showError(error.message)
+        throw error
       } finally {
         context.setBusy(false)
       }
@@ -648,17 +672,28 @@ const executeCommand = async (command, args, context) => {
         context.showError('No fixer role is configured')
         return
       }
-      const bubble = context.addAssistant({ provider: provider.id, model: fixer.model || provider.defaultModel, text: '' })
+      const bubble = context.addAssistant({ provider: provider.id, model: fixer.model || provider.defaultModel, content: waitingText(provider), text: '' })
       context.setBusy(true)
+      let streamed = ''
       try {
         const result = await sendToProvider({
           provider,
           model: fixer.model || provider.defaultModel,
           system: prompts.FIXER_SYSTEM_PROMPT,
-          messages: [{ role: 'user', content: `The error is: ${error || 'unknown'}\n\n\`\`\`js\n${code}\n\`\`\`` }]
+          messages: [{ role: 'user', content: `The error is: ${error || 'unknown'}\n\n\`\`\`js\n${code}\n\`\`\`` }],
+          onToken: (token) => {
+            streamed += token
+            updateMessage(context.getProjectId(), bubble.id, { text: streamed })
+            context.updateAssistant(bubble.id, streamed)
+          },
+          signal: context.getSignal()
         })
-        context.updateAssistant(bubble.id, result.text)
+        const received = result.text || streamed
+        context.updateAssistant(bubble.id, received && received.trim() ? received : emptyAnswerText(provider))
       } catch (error2) {
+        const current = streamed || context.getMessageText(bubble.id)
+        const waiting = !current || current === waitingText(provider)
+        context.updateAssistant(bubble.id, waiting ? `[error: ${error2.message}]` : `${current}\n[error: ${error2.message}]`)
         context.showError(error2.message)
       } finally {
         context.setBusy(false)
@@ -735,6 +770,8 @@ module.exports = {
   getHistory,
   addMessage,
   updateMessage,
+  waitingText,
+  emptyAnswerText,
   clearHistory,
   getAliases,
   getProvider,

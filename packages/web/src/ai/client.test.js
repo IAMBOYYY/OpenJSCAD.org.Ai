@@ -72,6 +72,39 @@ const jsonResponse = (body, status) => ({
   text: async () => JSON.stringify(body)
 })
 
+const streamResponse = (chunks, contentType) => {
+  const encoder = new TextEncoder()
+  let index = 0
+  return {
+    ok: true,
+    status: 200,
+    statusText: 'OK',
+    headers: {
+      get: (name) => (String(name).toLowerCase() === 'content-type' ? (contentType || 'text/event-stream') : null)
+    },
+    body: {
+      getReader: () => ({
+        read: async () => {
+          if (index >= chunks.length) return { done: true }
+          const value = encoder.encode(chunks[index])
+          index++
+          return { done: false, value }
+        }
+      })
+    },
+    text: async () => chunks.join(''),
+    json: async () => JSON.parse(chunks.join(''))
+  }
+}
+
+const nvidiaProvider = (changes) => provider(Object.assign({
+  id: 'nvidia',
+  name: 'NVIDIA NIM',
+  baseUrl: 'https://integrate.api.nvidia.com/v1',
+  defaultModel: 'meta/llama-3.3-70b-instruct',
+  proxy: 'never'
+}, changes))
+
 test.serial.beforeEach(() => {
   handlers = {}
   mockFetch()
@@ -152,6 +185,127 @@ test.serial('the local endpoints are always called directly', async (t) => {
     stream: false
   })
   t.true(calls.every((call) => call.url.indexOf('/api/proxy') === -1))
+})
+
+test.serial('a complete JSON body is accepted when streaming was requested', async (t) => {
+  handlers.direct = () => streamResponse([JSON.stringify(chatAnswer)], 'application/json')
+  const tokens = []
+  const result = await client.chat({
+    provider: nvidiaProvider(),
+    apiKey: 'key',
+    model: 'meta/llama-3.3-70b-instruct',
+    messages: [{ role: 'user', content: 'ping' }],
+    stream: true,
+    onToken: (token) => tokens.push(token)
+  })
+  t.is(result.text, 'pong')
+  t.deepEqual(tokens, ['pong'])
+})
+
+test.serial('NDJSON stream events without the data prefix are parsed', async (t) => {
+  handlers.direct = () => streamResponse([
+    '{"choices":[{"delta":{"content":"hel"}}]}\n',
+    '{"choices":[{"delta":{"content":"lo"}}]}\n'
+  ])
+  const result = await client.chat({
+    provider: nvidiaProvider(),
+    apiKey: 'key',
+    model: 'meta/llama-3.3-70b-instruct',
+    messages: [{ role: 'user', content: 'ping' }],
+    stream: true,
+    onToken: () => {}
+  })
+  t.is(result.text, 'hello')
+})
+
+test.serial('reasoning deltas are shown instead of an empty bubble', async (t) => {
+  handlers.direct = () => streamResponse([
+    'data: {"choices":[{"delta":{"reasoning_content":"thinking","content":null}}]}\n\n',
+    'data: [DONE]\n\n'
+  ])
+  const tokens = []
+  const result = await client.chat({
+    provider: nvidiaProvider(),
+    apiKey: 'key',
+    model: 'meta/llama-3.3-70b-instruct',
+    messages: [{ role: 'user', content: 'ping' }],
+    stream: true,
+    onToken: (token) => tokens.push(token)
+  })
+  t.is(result.text, 'thinking')
+  t.deepEqual(tokens, ['thinking'])
+})
+
+test.serial('array content parts are streamed as text', async (t) => {
+  handlers.direct = () => streamResponse([
+    'data: {"choices":[{"delta":{"content":[{"type":"text","text":"array "},{"type":"text","text":"answer"}]}}]}\n\n'
+  ])
+  const result = await client.chat({
+    provider: nvidiaProvider(),
+    apiKey: 'key',
+    model: 'meta/llama-3.3-70b-instruct',
+    messages: [{ role: 'user', content: 'ping' }],
+    stream: true,
+    onToken: () => {}
+  })
+  t.is(result.text, 'array answer')
+})
+
+test.serial('an empty stream falls back to one non-streamed request', async (t) => {
+  let requestCount = 0
+  handlers.direct = () => {
+    requestCount++
+    if (requestCount === 1) return streamResponse(['data: [DONE]\n\n'])
+    return jsonResponse(chatAnswer)
+  }
+  const result = await client.chat({
+    provider: nvidiaProvider(),
+    apiKey: 'key',
+    model: 'meta/llama-3.3-70b-instruct',
+    messages: [{ role: 'user', content: 'ping' }],
+    stream: true,
+    onToken: () => {}
+  })
+  t.is(result.text, 'pong')
+  t.is(calls.length, 2)
+  t.is(JSON.parse(calls[0].options.body).stream, true)
+  t.is(JSON.parse(calls[1].options.body).stream, undefined)
+})
+
+test.serial('a streamed answer is not requested twice', async (t) => {
+  handlers.direct = () => streamResponse([
+    'data: {"choices":[{"delta":{"content":"pong"}}]}\n\n',
+    'data: [DONE]\n\n'
+  ])
+  const result = await client.chat({
+    provider: nvidiaProvider(),
+    apiKey: 'key',
+    model: 'meta/llama-3.3-70b-instruct',
+    messages: [{ role: 'user', content: 'ping' }],
+    stream: true,
+    onToken: () => {}
+  })
+  t.is(result.text, 'pong')
+  t.is(calls.length, 1)
+})
+
+test.serial('a response without a readable body stream is still read', async (t) => {
+  handlers.direct = () => ({
+    ok: true,
+    status: 200,
+    statusText: 'OK',
+    text: async () => 'data: {"choices":[{"delta":{"content":"from text"}}]}\n\n',
+    json: async () => chatAnswer
+  })
+  const result = await client.chat({
+    provider: nvidiaProvider(),
+    apiKey: 'key',
+    model: 'meta/llama-3.3-70b-instruct',
+    messages: [{ role: 'user', content: 'ping' }],
+    stream: true,
+    onToken: () => {}
+  })
+  t.is(result.text, 'from text')
 })
 
 test.serial('the stored default model of the provider wins', (t) => {

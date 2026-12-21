@@ -67,6 +67,29 @@ test('the stream of the OpenAI adapter is parsed', (t) => {
   t.is(openai.parseStreamEvent('not json'), null)
 })
 
+test('the OpenAI adapter flattens array content', (t) => {
+  const parsed = openai.parseChat({
+    choices: [{ message: { content: [{ type: 'text', text: 'array ' }, { type: 'text', text: 'answer' }] } }]
+  })
+  t.is(parsed.text, 'array answer')
+  const event = openai.parseStreamEvent(JSON.stringify({
+    choices: [{ delta: { content: [{ type: 'text', text: 'streamed ' }, 'parts'] } }]
+  }))
+  t.is(event.text, 'streamed parts')
+})
+
+test('the OpenAI adapter exposes reasoning when there is no answer yet', (t) => {
+  const event = openai.parseStreamEvent(JSON.stringify({
+    choices: [{ delta: { reasoning_content: 'thinking', content: null } }]
+  }))
+  t.is(event.reasoning, 'thinking')
+  t.is(event.text, undefined)
+  const parsed = openai.parseChat({
+    choices: [{ message: { content: '', reasoning_content: 'only thinking' } }]
+  })
+  t.is(parsed.text, 'only thinking')
+})
+
 test('the models of the OpenAI adapter are parsed', (t) => {
   const models = openai.parseModels({ data: [{ id: 'model-a' }, { id: 'model-b:free' }] })
   t.is(models.length, 2)

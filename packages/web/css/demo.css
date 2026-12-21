@@ -1160,6 +1160,11 @@ section#params select {
   margin: 4px 0;
 }
 
+.chatWaiting {
+  color: #666666;
+  font-style: italic;
+}
+
 .chatCode {
   margin: 6px 0;
   padding: 8px;
