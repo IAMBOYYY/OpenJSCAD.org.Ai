@@ -99,11 +99,22 @@ const createWrapper = (state, callbackToStream) => {
     // a small toolbar, with the snippets
     const toolbar = html`<div class='editorToolbar'>
       <button type='button' id='openSnippetsBtn' class='editorToolbarButton'>Snippets</button>
+      <button type='button' id='clearCodeBtn' class='editorToolbarButton editorToolbarDanger' title='Delete all code'>Delete all code</button>
     </div>`
     wrapper.insertBefore(toolbar, textarea)
     toolbar.querySelector('#openSnippetsBtn').onclick = () => {
       const { openSnippetsDrawer } = require('./snippets')
       openSnippetsDrawer()
+    }
+    // delete all the code of the editor, with an undo in the toast
+    toolbar.querySelector('#clearCodeBtn').onclick = () => {
+      const previous = editorApi.getCode()
+      if (!previous) return
+      editorApi.setCode('')
+      const { showToastWithAction } = require('./toast')
+      showToastWithAction('All code deleted', 'Undo', () => {
+        editorApi.setCode(previous)
+      })
     }
 
     // and add the editor

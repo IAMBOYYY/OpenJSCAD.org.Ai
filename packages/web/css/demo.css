@@ -1385,6 +1385,13 @@ section#params select {
   font-size: 13px;
 }
 
+/* the button which deletes all the code of the editor */
+.editorToolbarDanger {
+  margin-left: auto;
+  border: 1px solid #e0b4b0;
+  color: #b3261e;
+}
+
 /* the message shown when the editor cannot be started */
 .editorError {
   margin: 8px;

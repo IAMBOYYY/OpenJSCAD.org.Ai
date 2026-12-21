@@ -253,10 +253,15 @@ const buildMessages = (history, text, context) => {
 
 /*
  * The model of a provider : the one of the user, or the default one.
+ * A request is never sent without a model : when nothing is set, the first
+ * model of the provider is used.
  */
 const resolveProviderModel = async (provider, model) => {
   if (!model) {
-    return { model: provider.defaultModel || '', ambiguous: false, matches: [] }
+    const fallback = provider.defaultModel || ''
+    if (fallback) return { model: fallback, ambiguous: false, matches: [] }
+    const list = await require('./models').getModels(provider, aiSettings.getApiKey(provider.id)).catch(() => [])
+    return { model: list.length ? list[0].id : '', ambiguous: false, matches: [] }
   }
   const models = await require('./models').getModels(provider, aiSettings.getApiKey(provider.id)).catch(() => [])
   const resolved = resolveModel(model, models)
@@ -361,6 +366,10 @@ const runChat = async (parsed, context, options) => {
     context.askModel(resolved.matches, async (modelId) => {
       await runChat(Object.assign({}, parsed, { model: modelId }), context, opts)
     })
+    return
+  }
+  if (!resolved.model) {
+    context.showError(`No model found for ${provider.name} : open the AI settings and set a default model`)
     return
   }
 
