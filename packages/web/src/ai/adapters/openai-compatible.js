@@ -10,6 +10,35 @@ const trimBaseUrl = (baseUrl) => {
 }
 
 /*
+ * The content of a message is not always a string : some endpoints (NVIDIA
+ * NIM included) send an array of parts, or reasoning in a separate field.
+ * Normalize everything to plain text.
+ */
+const contentToText = (content) => {
+  if (content === undefined || content === null) return ''
+  if (typeof content === 'string') return content
+  if (Array.isArray(content)) {
+    return content.map((part) => {
+      if (!part) return ''
+      if (typeof part === 'string') return part
+      return contentToText(part.text !== undefined ? part.text : part.content)
+    }).join('')
+  }
+  if (typeof content === 'object') {
+    if (content.text !== undefined) return contentToText(content.text)
+    if (content.content !== undefined) return contentToText(content.content)
+    return ''
+  }
+  return String(content)
+}
+
+const errorMessage = (error) => {
+  if (!error) return ''
+  if (typeof error === 'string') return error
+  return error.message || error.error || JSON.stringify(error)
+}
+
+/*
  * Build the request for a chat completion.
  * @param {Object} options
  * @returns {Object} { url, method, headers, body }
@@ -71,10 +100,16 @@ const parseChat = (json) => {
   const data = json || {}
   const choice = data.choices && data.choices[0]
   const message = choice ? choice.message : undefined
-  const text = message && message.content ? message.content : ''
+  const text = message ? contentToText(message.content) : ''
+  const reasoningSource = message || choice || {}
+  const reasoning = contentToText(
+    reasoningSource.reasoning_content !== undefined ? reasoningSource.reasoning_content : reasoningSource.reasoning
+  )
   const usage = data.usage || {}
   return {
-    text,
+    // never both: the reasoning is only a fallback when there is no answer
+    text: text || reasoning,
+    reasoning: text ? reasoning : '',
     usage: {
       promptTokens: usage.prompt_tokens,
       completionTokens: usage.completion_tokens,
@@ -89,16 +124,28 @@ const parseChat = (json) => {
  */
 const parseStreamEvent = (data) => {
   if (!data || data === '[DONE]') return null
-  let json
-  try {
-    json = JSON.parse(data)
-  } catch (e) {
-    return null
+  let json = data
+  if (typeof data === 'string') {
+    try {
+      json = JSON.parse(data)
+    } catch (e) {
+      return null
+    }
   }
+  if (!json || typeof json !== 'object') return null
+  if (json.error) return { error: errorMessage(json.error) }
   const choice = json.choices && json.choices[0]
-  const delta = choice ? choice.delta : undefined
-  if (!delta || !delta.content) return null
-  return { text: delta.content }
+  const delta = choice ? (choice.delta || choice.message || choice) : json.delta
+  if (!delta || typeof delta !== 'object') return null
+  const text = contentToText(delta.content !== undefined ? delta.content : delta.text)
+  const reasoning = contentToText(
+    delta.reasoning_content !== undefined ? delta.reasoning_content : delta.reasoning
+  )
+  if (!text && !reasoning) return null
+  const event = {}
+  if (text) event.text = text
+  if (reasoning) event.reasoning = reasoning
+  return event
 }
 
 /*
@@ -132,7 +179,7 @@ const parseModels = (json) => {
     const pricing = model.pricing || {}
     const free = pricing.prompt === 0 || pricing.prompt === '0' || /:free($|-)/.test(id)
     const vision = !!(model.vision || model.modalities || (model.architecture && model.architecture.input_modalities && model.architecture.input_modalities.indexOf('image') > -1))
-    const context = model.context_length || model.context_window || model.max_context_length || model.top_provider && model.top_provider.context_length
+    const context = model.context_length || model.context_window || model.max_context_length || (model.top_provider && model.top_provider.context_length)
     return {
       id,
       name: model.name || id,
@@ -149,5 +196,6 @@ module.exports = {
   parseChat,
   parseStreamEvent,
   modelsRequest,
-  parseModels
+  parseModels,
+  contentToText
 }

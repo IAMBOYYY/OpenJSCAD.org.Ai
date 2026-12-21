@@ -43,37 +43,120 @@ const readError = (response) => {
 
 /*
  * Read a streamed answer.
+ *
+ * Providers normally send SSE (`data: {...}` lines), but proxies and some
+ * endpoints send NDJSON or one complete JSON body instead. Accept all of
+ * them : an answer that arrived must never be thrown away just because it
+ * was not shaped like SSE. Reasoning deltas are shown while waiting, so
+ * the user can see that the model is working even before the answer.
  */
 const readStream = async (response, adapter, onToken) => {
-  if (!response.body || !response.body.getReader) return ''
+  let text = ''
+  let reasoning = ''
+  let raw = ''
+  let pendingData = ''
+
+  const emitText = (value) => {
+    text += value
+    if (typeof onToken === 'function') onToken(value)
+  }
+
+  const emitReasoning = (value) => {
+    reasoning += value
+    // visible while the answer is being thought out, replaced by it later
+    if (!text && typeof onToken === 'function') onToken(value)
+  }
+
+  const handleEvent = (event) => {
+    if (!event) return
+    if (event.error) throw new Error(event.error)
+    if (event.reasoning) emitReasoning(event.reasoning)
+    if (event.text) emitText(event.text)
+  }
+
+  const handlePayload = (payload) => {
+    const data = String(payload || '').trim()
+    if (!data || data === '[DONE]') return
+    handleEvent(adapter.parseStreamEvent(data))
+  }
+
+  const handleData = (data) => {
+    const chunk = String(data || '').trim()
+    if (!chunk) return
+    if (chunk === '[DONE]') {
+      pendingData = ''
+      return
+    }
+    // one event may be split over several data: lines
+    pendingData = pendingData ? `${pendingData}\n${chunk}` : chunk
+    try {
+      JSON.parse(pendingData)
+    } catch (e) {
+      return
+    }
+    const payload = pendingData
+    pendingData = ''
+    handlePayload(payload)
+  }
+
+  const handleLine = (line) => {
+    const trimmed = String(line || '').trim()
+    if (!trimmed) return
+    if (trimmed.startsWith('data:')) {
+      handleData(trimmed.slice(5).trim())
+      return
+    }
+    if (trimmed.startsWith('{') || trimmed.startsWith('[')) handlePayload(trimmed)
+    // event:, id:, retry: and comment lines carry no text
+  }
+
+  const parseWholeBody = () => {
+    const source = raw.trim()
+    if (!source) return
+    let json
+    try {
+      json = JSON.parse(source)
+    } catch (e) {
+      return
+    }
+    const parsed = adapter.parseChat(json)
+    if (parsed.text && !text) emitText(parsed.text)
+    else if (parsed.reasoning && !reasoning) emitReasoning(parsed.reasoning)
+  }
+
+  if (!response.body || !response.body.getReader) {
+    if (typeof response.text === 'function') {
+      raw = await response.text()
+      raw.split(/\r?\n/).forEach(handleLine)
+      if (pendingData) handlePayload(pendingData)
+      if (!text && !reasoning) parseWholeBody()
+    }
+    return text || reasoning
+  }
+
   const reader = response.body.getReader()
   const decoder = new TextDecoder()
   let buffer = ''
-  let text = ''
-
-  const handleLine = (line) => {
-    const trimmed = line.trim()
-    if (!trimmed.startsWith('data:')) return
-    const data = trimmed.slice(5).trim()
-    const event = adapter.parseStreamEvent(data)
-    if (!event) return
-    if (event.error) throw new Error(event.error)
-    if (event.text) {
-      text += event.text
-      if (typeof onToken === 'function') onToken(event.text)
-    }
-  }
 
   for (;;) {
     const result = await reader.read()
     if (result.done) break
-    buffer += decoder.decode(result.value, { stream: true })
+    const chunk = decoder.decode(result.value, { stream: true })
+    raw += chunk
+    buffer += chunk
     const lines = buffer.split('\n')
     buffer = lines.pop()
     lines.forEach(handleLine)
   }
+  const tail = decoder.decode()
+  if (tail) {
+    raw += tail
+    buffer += tail
+  }
   if (buffer) handleLine(buffer)
-  return text
+  if (pendingData) handlePayload(pendingData)
+  if (!text && !reasoning) parseWholeBody()
+  return text || reasoning
 }
 
 /*
@@ -119,7 +202,7 @@ const chat = async (options) => {
   const settings = aiSettings.getSettings()
   const mode = getProxyMode(provider, settings.ai)
 
-  const request = adapter.chatRequest({
+  const buildRequest = (useStream) => adapter.chatRequest({
     provider,
     apiKey,
     model,
@@ -128,15 +211,35 @@ const chat = async (options) => {
     system,
     temperature,
     maxTokens,
-    stream,
+    stream: useStream,
     extraHeaders: provider.headers
   })
 
-  const response = await sendWithFallback(request, signal, mode)
+  const response = await sendWithFallback(buildRequest(stream), signal, mode)
 
   if (stream) {
     const text = await readStream(response, adapter, onToken)
-    return { text, usage: {} }
+    if (text || (signal && signal.aborted)) return { text, usage: {} }
+    // The streamed response carried no answer (empty body, or an endpoint
+    // that does not stream through the proxy) : one non-streamed retry is
+    // better than an empty bubble.
+    const retryResponse = await sendWithFallback(buildRequest(false), signal, mode)
+    let retryJson
+    try {
+      retryJson = await retryResponse.json()
+    } catch (e) {
+      return { text: '', usage: {} }
+    }
+    const parsed = adapter.parseChat(retryJson)
+    if (parsed.text) {
+      if (typeof onToken === 'function') onToken(parsed.text)
+      return { text: parsed.text, usage: parsed.usage }
+    }
+    if (parsed.reasoning) {
+      if (typeof onToken === 'function') onToken(parsed.reasoning)
+      return { text: parsed.reasoning, usage: parsed.usage }
+    }
+    return { text: '', usage: parsed.usage }
   }
 
   const json = await response.json()
