@@ -31,6 +31,9 @@ test('the nvidia and openrouter providers are configured', (t) => {
   const nvidia = providers.find((provider) => provider.id === 'nvidia')
   t.is(nvidia.baseUrl, 'https://integrate.api.nvidia.com/v1')
   t.truthy(nvidia.defaultModel)
+  // direct first : a long reasoning stream must not depend on the proxy
+  // function staying alive for the whole generation
+  t.is(nvidia.proxy, 'auto')
   const openrouter = providers.find((provider) => provider.id === 'openrouter')
   t.is(openrouter.baseUrl, 'https://openrouter.ai/api/v1')
   t.truthy(openrouter.defaultModel)

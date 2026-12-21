@@ -1165,6 +1165,18 @@ section#params select {
   font-style: italic;
 }
 
+.chatWaiting::after {
+  content: '';
+  animation: chatWaitingDots 1.2s steps(1, end) infinite;
+}
+
+@keyframes chatWaitingDots {
+  0% { content: ''; }
+  25% { content: '.'; }
+  50% { content: '..'; }
+  75% { content: '...'; }
+}
+
 .chatCode {
   margin: 6px 0;
   padding: 8px;

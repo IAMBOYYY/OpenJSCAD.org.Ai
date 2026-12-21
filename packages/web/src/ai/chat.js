@@ -93,7 +93,7 @@ const updateMessage = (projectId, id, changes) => {
   return entry
 }
 
-const waitingText = (provider) => `Waiting for ${provider ? provider.name : 'the provider'}…`
+const waitingText = (provider) => `Waiting for ${provider ? provider.name : 'the provider'}`
 
 const emptyAnswerText = (provider) => `${provider ? provider.name : 'The provider'} returned an empty answer. Try again, or choose another model.`
 

@@ -69,7 +69,7 @@
     "defaultModel": "meta/llama-3.3-70b-instruct",
     "free": "free credits (limits apply)",
     "vision": false,
-    "proxy": "always",
+    "proxy": "auto",
     "aliases": [
       "nvidia",
       "nv"

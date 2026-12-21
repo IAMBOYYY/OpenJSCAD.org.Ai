@@ -97,6 +97,48 @@ const streamResponse = (chunks, contentType) => {
   }
 }
 
+/*
+ * A streamed response whose body breaks after the given chunks (the proxy
+ * function is killed, the network drops) : reads fail like fetch does.
+ */
+const brokenStreamResponse = (chunks) => {
+  const encoder = new TextEncoder()
+  let index = 0
+  return {
+    ok: true,
+    status: 200,
+    statusText: 'OK',
+    headers: { get: () => 'text/event-stream' },
+    body: {
+      getReader: () => ({
+        read: async () => {
+          if (index < chunks.length) {
+            const value = encoder.encode(chunks[index])
+            index++
+            return { done: false, value }
+          }
+          throw new TypeError('Failed to fetch')
+        }
+      })
+    },
+    text: async () => chunks.join(''),
+    json: async () => JSON.parse(chunks.join(''))
+  }
+}
+
+/*
+ * A streamed response that never sends anything (a busy model).
+ */
+const hangStreamResponse = () => ({
+  ok: true,
+  status: 200,
+  statusText: 'OK',
+  headers: { get: () => 'text/event-stream' },
+  body: { getReader: () => ({ read: () => new Promise(() => {}) }) },
+  text: async () => '',
+  json: async () => chatAnswer
+})
+
 const nvidiaProvider = (changes) => provider(Object.assign({
   id: 'nvidia',
   name: 'NVIDIA NIM',
@@ -306,6 +348,79 @@ test.serial('a response without a readable body stream is still read', async (t)
     onToken: () => {}
   })
   t.is(result.text, 'from text')
+})
+
+test.serial('a stream that breaks keeps the partial answer', async (t) => {
+  handlers.direct = () => brokenStreamResponse([
+    'data: {"choices":[{"delta":{"content":"partial "}}]}\n\n',
+    'data: {"choices":[{"delta":{"content":"answer"}}]}\n\n'
+  ])
+  const result = await client.chat({
+    provider: nvidiaProvider(),
+    apiKey: 'key',
+    model: 'meta/llama-3.3-70b-instruct',
+    messages: [{ role: 'user', content: 'ping' }],
+    stream: true,
+    onToken: () => {}
+  })
+  t.is(result.text, 'partial answer')
+  t.is(calls.length, 1, 'a partial answer is kept, not requested again')
+})
+
+test.serial('a stream that breaks with no answer is retried without streaming', async (t) => {
+  let count = 0
+  handlers.direct = () => {
+    count++
+    if (count === 1) return brokenStreamResponse([])
+    return jsonResponse(chatAnswer)
+  }
+  const result = await client.chat({
+    provider: nvidiaProvider(),
+    apiKey: 'key',
+    model: 'meta/llama-3.3-70b-instruct',
+    messages: [{ role: 'user', content: 'ping' }],
+    stream: true,
+    onToken: () => {}
+  })
+  t.is(result.text, 'pong')
+  t.is(calls.length, 2)
+  t.is(JSON.parse(calls[1].options.body).stream, undefined)
+})
+
+test.serial('a stream that stays silent times out and is retried', async (t) => {
+  let count = 0
+  handlers.direct = () => {
+    count++
+    if (count === 1) return hangStreamResponse()
+    return jsonResponse(chatAnswer)
+  }
+  const result = await client.chat({
+    provider: nvidiaProvider(),
+    apiKey: 'key',
+    model: 'meta/llama-3.3-70b-instruct',
+    messages: [{ role: 'user', content: 'ping' }],
+    stream: true,
+    idleTimeoutMs: 30,
+    onToken: () => {}
+  })
+  t.is(result.text, 'pong')
+  t.is(calls.length, 2)
+})
+
+test.serial('when the proxy and the direct call fail, both errors are reported', async (t) => {
+  handlers.proxy = () => jsonResponse({ error: 'proxy down' }, 502)
+  handlers.direct = () => new TypeError('Failed to fetch')
+  const error = await t.throwsAsync(() => client.chat({
+    provider: nvidiaProvider({ proxy: 'always' }),
+    apiKey: 'key',
+    model: 'meta/llama-3.3-70b-instruct',
+    messages: [{ role: 'user', content: 'ping' }],
+    stream: false
+  }))
+  t.regex(error.message, /proxy/)
+  t.regex(error.message, /502/)
+  t.regex(error.message, /direct/)
+  t.regex(error.message, /Failed to fetch/)
 })
 
 test.serial('the stored default model of the provider wins', (t) => {
