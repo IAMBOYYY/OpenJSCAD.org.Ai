@@ -97,6 +97,59 @@ const waitingText = (provider) => `Waiting for ${provider ? provider.name : 'the
 
 const emptyAnswerText = (provider) => `${provider ? provider.name : 'The provider'} returned an empty answer. Try again, or choose another model.`
 
+/*
+ * Does the user ask to empty the Code tab ?
+ * ("delete all code", "clear the editor", "start from scratch", ...)
+ * "remove all the wheels" is not matched : the words above must be
+ * followed (within a few words) by the code itself.
+ */
+const isDeleteCodeRequest = (text) => {
+  const value = String(text || '').toLowerCase()
+  if (/\b(delete|remove|clear|erase)\s+(all\s+(of\s+)?)?(the\s+)?(old\s+|current\s+|existing\s+)?(code|script|editor|file|everything)\b/.test(value)) return true
+  if (/\bstart\s+(from scratch|fresh|over|again|empty|blank)\b/.test(value)) return true
+  if (/\b(empty|blank)\s+(the\s+)?(code|script|editor|file)\b/.test(value)) return true
+  return false
+}
+
+/*
+ * Does the user ask the assistant to make something (an imperative),
+ * as opposed to asking a question about it ?
+ */
+const isCreateRequest = (text) => {
+  const value = String(text || '').toLowerCase().trim()
+  if (!value || value.indexOf('?') > -1) return false
+  if (/^(how|what|why|when|where|which|explain)\b/.test(value)) return false
+  return /\b(make|create|build|generate|design|draw|write|add)\b/.test(value)
+}
+
+/*
+ * Does the message look like a question ?
+ * ("how do I delete all code?" must not delete anything)
+ */
+const isQuestionRequest = (text) => {
+  const value = String(text || '').toLowerCase().trim()
+  if (!value) return false
+  if (value.indexOf('?') > -1) return true
+  return /^(how|what|why|when|where|which|can|could|should|is|do|does)\b/.test(value)
+}
+
+/*
+ * Empty the editor, keeping a way back : an undo entry and a version.
+ */
+const clearAllCode = async (context, projectId, label) => {
+  const currentCode = context.getCode() || ''
+  if (currentCode) {
+    pushUndo(projectId, currentCode)
+    try {
+      await projects.pushVersion(projectId, label || 'before AI: delete all code', currentCode)
+    } catch (e) {
+      // the version history is best effort, the undo stack is enough
+    }
+  }
+  if (typeof context.setCode === 'function') await context.setCode('')
+  return currentCode
+}
+
 const clearHistory = (projectId) => {
   const key = projectKey(projectId)
   histories[key] = []
@@ -361,6 +414,18 @@ const runChat = async (parsed, context, options) => {
   const settings = aiSettings.getSettings()
   const projectId = context.getProjectId()
 
+  // "delete all code" on its own : empty the Code tab directly, without
+  // asking a model (and without needing a provider at all)
+  if (isDeleteCodeRequest(parsed.text) && !isCreateRequest(parsed.text) && !isQuestionRequest(parsed.text)) {
+    const deleted = await clearAllCode(context, projectId)
+    if (typeof context.showInfo === 'function') {
+      context.showInfo(deleted
+        ? 'All code deleted. Type /undo to bring it back, or ask me to make something.'
+        : 'The code is already empty.')
+    }
+    return
+  }
+
   const provider = getProvider(parsed.provider || settings.ai.defaultTarget)
   if (!provider) {
     context.showError(`Unknown provider: ${parsed.provider}`)
@@ -384,7 +449,15 @@ const runChat = async (parsed, context, options) => {
   }
 
   const history = getHistory(projectId)
-  const currentCode = context.getCode()
+  let currentCode = context.getCode()
+  const wantsDelete = isDeleteCodeRequest(parsed.text) && !isQuestionRequest(parsed.text)
+  const wantsCreate = isCreateRequest(parsed.text)
+  if (wantsDelete) {
+    // empty the tab first : the model then writes a complete file
+    // instead of editing the old one
+    await clearAllCode(context, projectId)
+    currentCode = ''
+  }
   const target = findNamedFunction(parsed.text, currentCode)
   const messages = buildMessages(history, parsed.text, context)
   if (target) {
@@ -422,9 +495,14 @@ const runChat = async (parsed, context, options) => {
 
     const targeted = tryTargetedEdit(text, currentCode, target)
     const block = lastCodeBlock(text)
-    if (block && settings.ai.autoApply) {
+    // an explicit "delete all the code and make ..." (or a plain
+    // "make me ..." instruction) is applied to the Code tab even when
+    // auto-apply is off : the user asked for the code to be replaced,
+    // not for a chat reply. Questions keep the manual Apply button.
+    const forced = wantsDelete || wantsCreate
+    if (block && (settings.ai.autoApply || forced)) {
       const code = targeted ? targeted.code : block.code
-      await applyCode(code, `before AI: ${parsed.text.slice(0, 60)}`, context)
+      await applyCode(code, `before AI: ${parsed.text.slice(0, 60)}`, context, forced ? { force: true } : undefined)
     }
   } catch (error) {
     const current = streamed || context.getMessageText(bubble.id)
@@ -772,6 +850,10 @@ module.exports = {
   updateMessage,
   waitingText,
   emptyAnswerText,
+  isDeleteCodeRequest,
+  isCreateRequest,
+  isQuestionRequest,
+  clearAllCode,
   clearHistory,
   getAliases,
   getProvider,

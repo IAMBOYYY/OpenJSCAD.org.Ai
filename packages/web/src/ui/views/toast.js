@@ -1,7 +1,21 @@
+/*
+ * Toasts : short lived messages ("Saved", "Rendered in 1.2 s", ...).
+ *
+ * Every toast has its OWN removal timer. (They used to share a single
+ * timer: showing a new toast cancelled the removal of the previous ones,
+ * so after a save followed by a render the first toasts stayed on screen
+ * forever.) A toast fades out before being removed from the container.
+ */
+
 const html = require('nanohtml')
 
+const FADE_MS = 350
+const INFO_MS = 3000
+const ERROR_MS = 6000
+const ACTION_MS = 8000
+
 let container
-let currentTimer
+const timers = new WeakMap()
 
 /*
  * Create (once) the toast container, outside of the morphed application tree,
@@ -14,6 +28,23 @@ const ensureContainer = () => {
   return container
 }
 
+const dismissToast = (toast) => {
+  const timer = timers.get(toast)
+  if (timer) {
+    clearTimeout(timer)
+    timers.delete(toast)
+  }
+  if (!toast.parentNode || toast.classList.contains('leaving')) return
+  toast.classList.add('leaving')
+  setTimeout(() => {
+    if (toast.parentNode) toast.parentNode.removeChild(toast)
+  }, FADE_MS)
+}
+
+const armTimer = (toast, delay) => {
+  timers.set(toast, setTimeout(() => dismissToast(toast), delay))
+}
+
 /*
  * Show a short lived message.
  * @param {String} message the text to display
@@ -24,10 +55,7 @@ const showToast = (message, type) => {
   const el = ensureContainer()
   const toast = html`<div class='toast ${kind}'>${message}</div>`
   el.appendChild(toast)
-  if (currentTimer) clearTimeout(currentTimer)
-  currentTimer = setTimeout(() => {
-    if (toast.parentNode) toast.parentNode.removeChild(toast)
-  }, kind === 'error' ? 6000 : 2500)
+  armTimer(toast, kind === 'error' ? ERROR_MS : INFO_MS)
   return toast
 }
 
@@ -43,13 +71,10 @@ const showToastWithAction = (message, label, onClick) => {
   const toast = html`<div class='toast info'>${message} ${button}</div>`
   el.appendChild(toast)
   button.onclick = () => {
-    if (toast.parentNode) toast.parentNode.removeChild(toast)
+    dismissToast(toast)
     if (typeof onClick === 'function') onClick()
   }
-  if (currentTimer) clearTimeout(currentTimer)
-  currentTimer = setTimeout(() => {
-    if (toast.parentNode) toast.parentNode.removeChild(toast)
-  }, 10000)
+  armTimer(toast, ACTION_MS)
   return toast
 }
 

@@ -19,24 +19,41 @@ Object.defineProperty(window, 'localStorage', { value: storageMock(), configurab
 Object.defineProperty(window, 'sessionStorage', { value: storageMock(), configurable: true })
 
 const aiClient = require('./client')
+const aiSettings = require('./settings')
+const projects = require('../storage/projects')
+
+// the apply loop evaluates the design in a worker, which does not exist
+// in the test environment : replace it with an always-ok stub, injected
+// before the chat module (which destructures it) is loaded
+require.cache[require.resolve('./apply')] = {
+  exports: { prepareApply: async (options) => ({ ok: true, code: options.code }) }
+}
+// the version history of a project is not needed here
+projects.pushVersion = async () => undefined
+
 const chat = require('./chat')
 
 const originalChat = aiClient.chat
 const projectId = 'chat-test-project'
 
-const makeContext = () => {
+const makeContext = (code) => {
   const context = {
     updates: [],
     initial: [],
     errors: [],
+    infos: [],
+    code: code === undefined ? '' : code,
     getProjectId: () => projectId,
-    getCode: () => '',
+    getCode: () => context.code,
+    setCode: async (next) => { context.code = next },
     getParamValues: () => ({}),
     getParamDefinitions: () => [],
     getLastError: () => '',
     getImages: () => [],
     getSignal: () => undefined,
     setBusy: () => {},
+    showDiff: () => {},
+    render: () => {},
     addAssistant: (message) => {
       context.initial.push(message)
       return chat.addMessage(projectId, Object.assign({ role: 'assistant' }, message))
@@ -49,7 +66,8 @@ const makeContext = () => {
       const message = chat.getHistory(projectId).find((item) => item.id === id)
       return message ? message.content || message.text || '' : ''
     },
-    showError: (message) => { context.errors.push(message) }
+    showError: (message) => { context.errors.push(message) },
+    showInfo: (message) => { context.infos.push(message) }
   }
   return context
 }
@@ -93,4 +111,72 @@ test.serial('runChat turns an empty answer into a visible message', async (t) =>
   t.true(context.initial[0].content.indexOf('Waiting for NVIDIA NIM') === 0)
   const entry = chat.getHistory(projectId).find((message) => message.role === 'assistant')
   t.regex(entry.content, /returned an empty answer/)
+})
+
+test.serial('the delete, create and question requests are recognized', (t) => {
+  t.true(chat.isDeleteCodeRequest('delete all code'))
+  t.true(chat.isDeleteCodeRequest('delete all code and make a car model'))
+  t.true(chat.isDeleteCodeRequest('clear the code'))
+  t.true(chat.isDeleteCodeRequest('remove everything'))
+  t.true(chat.isDeleteCodeRequest('start from scratch'))
+  t.true(chat.isDeleteCodeRequest('empty the editor'))
+  t.false(chat.isDeleteCodeRequest('remove all the wheels'))
+  t.false(chat.isDeleteCodeRequest('make a car model'))
+  t.true(chat.isCreateRequest('make a car model'))
+  t.true(chat.isCreateRequest('create a drone with four rotors'))
+  t.false(chat.isCreateRequest('how do I make a gear?'))
+  t.false(chat.isCreateRequest('what is a cube?'))
+  t.true(chat.isQuestionRequest('how do I delete all code?'))
+  t.false(chat.isQuestionRequest('delete all code'))
+})
+
+test.serial('"delete all code" alone empties the Code tab without asking a model', async (t) => {
+  let asked = false
+  aiClient.chat = async () => {
+    asked = true
+    return { text: 'should not happen', usage: {} }
+  }
+  const context = makeContext('const old = 1\nmodule.exports = old')
+  await chat.runChat({ provider: 'nvidia', model: '', text: 'delete all code' }, context)
+  t.false(asked)
+  t.is(context.code, '')
+  t.true(context.infos.some((message) => /All code deleted/.test(message)))
+  t.is(chat.popUndo(projectId), 'const old = 1\nmodule.exports = old')
+})
+
+test.serial('"delete all code and make a car" clears first, then applies the answer', async (t) => {
+  aiSettings.updateAiSettings({ autoApply: false })
+  let codeAtAsk = null
+  const context = makeContext('const old = 1\nmodule.exports = old')
+  aiClient.chat = async () => {
+    codeAtAsk = context.code
+    return { text: 'Here is your car:\n```js\nconst car = 42\nmodule.exports = car\n```', usage: {} }
+  }
+  await chat.runChat({ provider: 'nvidia', model: '', text: 'delete all code and make a car model' }, context)
+  t.is(codeAtAsk, '')
+  t.true(context.code.indexOf('const car = 42') > -1, 'the car code is in the Code tab, not only in the chat')
+  t.deepEqual(context.errors, [])
+})
+
+test.serial('a plain "make ..." instruction applies the answer even with auto-apply off', async (t) => {
+  aiSettings.updateAiSettings({ autoApply: false })
+  aiClient.chat = async () => ({ text: '```js\nconst drone = 1\nmodule.exports = drone\n```', usage: {} })
+  const context = makeContext('')
+  await chat.runChat({ provider: 'nvidia', model: '', text: 'make a drone' }, context)
+  t.true(context.code.indexOf('const drone = 1') > -1)
+})
+
+test.serial('a question does not touch the code', async (t) => {
+  aiSettings.updateAiSettings({ autoApply: false })
+  aiClient.chat = async () => ({ text: 'You can make a gear like this:\n```js\nconst gear = 1\nmodule.exports = gear\n```', usage: {} })
+  const context = makeContext('const mine = 1\nmodule.exports = mine')
+  await chat.runChat({ provider: 'nvidia', model: '', text: 'how do I make a gear?' }, context)
+  t.is(context.code, 'const mine = 1\nmodule.exports = mine')
+})
+
+test.serial('"how do I delete all code?" is a question, not an order', async (t) => {
+  aiClient.chat = async () => ({ text: 'Use the Delete all code button in the Code tab.', usage: {} })
+  const context = makeContext('const mine = 1')
+  await chat.runChat({ provider: 'nvidia', model: '', text: 'how do I delete all code?' }, context)
+  t.is(context.code, 'const mine = 1')
 })
