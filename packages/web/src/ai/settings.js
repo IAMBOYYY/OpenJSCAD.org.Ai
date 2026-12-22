@@ -21,7 +21,7 @@ const defaultSettings = () => ({
     systemPrompt: '',
     includeCode: true,
     autoFix: true,
-    autoApply: false,
+    autoApply: true,
     stream: true,
     defaultTarget: 'gemini',
     alwaysUseProxy: false,

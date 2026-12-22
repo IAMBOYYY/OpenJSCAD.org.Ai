@@ -542,6 +542,11 @@ input.error::placeholder { /* Chrome, Firefox, Opera, Safari 10.1+ */
   color: #ffffff;
   background-color: rgba(32, 32, 32, 0.92);
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+  transition: opacity 0.35s ease;
+}
+
+.toast.leaving {
+  opacity: 0;
 }
 
 .toast.success {
