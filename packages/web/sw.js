@@ -19,7 +19,7 @@ const SHELL = [
   './index.html',
   './css/demo.css',
   './css/codemirror.css',
-  './dist/jscad-web.min.js',
+  `./dist/jscad-web.min.js?v=${BUILD_HASH}`,
   './locales/en.json',
   './imgs/favicon.png',
   './imgs/icon.svg',
