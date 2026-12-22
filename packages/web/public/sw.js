@@ -9,7 +9,7 @@
  * the network first, so an old version of the application is never kept.
  */
 
-const BUILD_HASH = '667d1c4928a7'
+const BUILD_HASH = '430d0e256e8c'
 
 const CACHE_NAME = `jscad-studio-${BUILD_HASH}`
 
@@ -19,7 +19,7 @@ const SHELL = [
   './index.html',
   './css/demo.css',
   './css/codemirror.css',
-  './dist/jscad-web.min.js',
+  `./dist/jscad-web.min.js?v=${BUILD_HASH}`,
   './locales/en.json',
   './imgs/favicon.png',
   './imgs/icon.svg',
