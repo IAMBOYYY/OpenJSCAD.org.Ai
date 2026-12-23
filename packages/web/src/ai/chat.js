@@ -1,5 +1,5 @@
 const { parse, resolveModel, help } = require('./commands')
-const { lastCodeBlock, scriptBlocks } = require('./codeBlock')
+const { lastCodeBlock, scriptBlocks, extractLastCode } = require('./codeBlock')
 const { findNamedFunction, spliceFunction, findFunction, extractFunctionNames } = require('./splice')
 const { prepareApply } = require('./apply')
 const { runPipeline } = require('./pipeline')
@@ -119,7 +119,7 @@ const isCreateRequest = (text) => {
   const value = String(text || '').toLowerCase().trim()
   if (!value || value.indexOf('?') > -1) return false
   if (/^(how|what|why|when|where|which|explain)\b/.test(value)) return false
-  return /\b(make|create|build|generate|design|draw|write|add)\b/.test(value)
+  return /\b(make|create|build|generate|design|draw|write|add|give|show|want|need)\b/.test(value)
 }
 
 /*
@@ -148,6 +148,43 @@ const clearAllCode = async (context, projectId, label) => {
   }
   if (typeof context.setCode === 'function') await context.setCode('')
   return currentCode
+}
+
+const CONTINUE_PROMPT = 'Continue exactly where you stopped. Output only the continuation, with no explanation, and close the code block if one is open.'
+
+const isUnclosedFence = (text) => ((String(text || '').match(/```/g) || []).length % 2) === 1
+
+/*
+ * Ask the model to continue an answer that was cut in the middle (the
+ * token budget exhausted by its reasoning, or a stream interrupted).
+ * Returns the completed text, or the original one if the continuation
+ * itself fails.
+ */
+const continueAnswer = async (options) => {
+  const { provider, model, messages, system, text, onToken, signal } = options
+  let streamedMore = ''
+  try {
+    const result = await sendToProvider({
+      provider,
+      model,
+      system,
+      messages: (messages || []).concat([
+        { role: 'assistant', content: text },
+        { role: 'user', content: CONTINUE_PROMPT }
+      ]),
+      onToken: (token) => {
+        streamedMore += token
+        if (typeof onToken === 'function') onToken(token)
+      },
+      signal
+    })
+    const more = result.text || streamedMore
+    if (!more) return text
+    const separator = text.endsWith('\n') || more.startsWith('\n') ? '' : '\n'
+    return `${text}${separator}${more}`
+  } catch (e) {
+    return text
+  }
 }
 
 const clearHistory = (projectId) => {
@@ -351,18 +388,24 @@ const applyCode = async (code, label, context, options) => {
     autoFix: settings.ai.autoFix,
     fix: async (broken, error) => {
       const fixer = settings.ai.roles.fixer
-      const provider = getProvider(fixer.provider)
+      // by default the provider that wrote the code fixes it : the fixer
+      // role of the settings often has no key at all (and would just fail)
+      const provider = (opts.fixProvider && opts.fixProvider.id ? opts.fixProvider : undefined) || getProvider(fixer.provider)
       if (!provider) return undefined
-      const result = await sendToProvider({
-        provider,
-        model: fixer.model || provider.defaultModel,
-        system: prompts.FIXER_SYSTEM_PROMPT,
-        messages: [
-          { role: 'user', content: `The script fails with: ${error}\n\n\`\`\`js\n${broken}\n\`\`\`` }
-        ]
-      })
-      const block = lastCodeBlock(result.text)
-      return block ? block.code : undefined
+      try {
+        const result = await sendToProvider({
+          provider,
+          model: opts.fixModel || fixer.model || provider.defaultModel,
+          system: prompts.FIXER_SYSTEM_PROMPT,
+          messages: [
+            { role: 'user', content: `The script fails with: ${error}\n\n\`\`\`js\n${broken}\n\`\`\`` }
+          ]
+        })
+        const block = extractLastCode(result.text)
+        return block ? block.code : undefined
+      } catch (e) {
+        return undefined
+      }
     }
   })
 
@@ -488,21 +531,49 @@ const runChat = async (parsed, context, options) => {
       signal: context.getSignal()
     })
 
-    const received = result.text || streamed
-    const text = received && received.trim() ? received : emptyAnswerText(provider)
-    updateMessage(projectId, bubble.id, { text, usage: result.usage })
-    context.updateAssistant(bubble.id, text)
+    let text = result.text || streamed
+    const hadText = !!(text && text.trim())
+    if (!hadText) text = emptyAnswerText(provider)
 
-    const targeted = tryTargetedEdit(text, currentCode, target)
-    const block = lastCodeBlock(text)
     // an explicit "delete all the code and make ..." (or a plain
     // "make me ..." instruction) is applied to the Code tab even when
     // auto-apply is off : the user asked for the code to be replaced,
     // not for a chat reply. Questions keep the manual Apply button.
     const forced = wantsDelete || wantsCreate
-    if (block && (settings.ai.autoApply || forced)) {
+    const wantsApply = settings.ai.autoApply || forced
+
+    // an answer cut in the middle (the token budget exhausted by the
+    // reasoning of the model, or a stream interrupted) is continued
+    // once, so the message finishes and its code block can be applied
+    if (hadText && (result.incomplete || isUnclosedFence(text)) && (wantsApply || /```|module\.exports/.test(text))) {
+      streamed = text
+      text = await continueAnswer({
+        provider,
+        model: resolved.model,
+        messages,
+        system: opts.system || prompts.getSystemPrompt(settings.ai),
+        text,
+        signal: context.getSignal(),
+        onToken: (token) => {
+          streamed += token
+          updateMessage(projectId, bubble.id, { text: streamed })
+          context.updateAssistant(bubble.id, streamed)
+        }
+      })
+    }
+
+    updateMessage(projectId, bubble.id, { text, usage: result.usage })
+    context.updateAssistant(bubble.id, text)
+
+    const targeted = tryTargetedEdit(text, currentCode, target)
+    const block = extractLastCode(text)
+    if (block && wantsApply) {
       const code = targeted ? targeted.code : block.code
-      await applyCode(code, `before AI: ${parsed.text.slice(0, 60)}`, context, forced ? { force: true } : undefined)
+      await applyCode(code, `before AI: ${parsed.text.slice(0, 60)}`, context, {
+        force: forced,
+        fixProvider: provider,
+        fixModel: resolved.model
+      })
     }
   } catch (error) {
     const current = streamed || context.getMessageText(bubble.id)
@@ -854,6 +925,8 @@ module.exports = {
   isCreateRequest,
   isQuestionRequest,
   clearAllCode,
+  isUnclosedFence,
+  continueAnswer,
   clearHistory,
   getAliases,
   getProvider,

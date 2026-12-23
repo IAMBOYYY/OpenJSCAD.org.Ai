@@ -328,6 +328,7 @@ test.serial('a streamed answer is not requested twice', async (t) => {
     onToken: () => {}
   })
   t.is(result.text, 'pong')
+  t.false(result.incomplete)
   t.is(calls.length, 1)
 })
 
@@ -364,6 +365,7 @@ test.serial('a stream that breaks keeps the partial answer', async (t) => {
     onToken: () => {}
   })
   t.is(result.text, 'partial answer')
+  t.true(result.incomplete, 'a cut stream is flagged, so the caller can continue it')
   t.is(calls.length, 1, 'a partial answer is kept, not requested again')
 })
 

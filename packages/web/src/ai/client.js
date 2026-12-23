@@ -166,7 +166,7 @@ const readStream = async (response, adapter, onToken, idleTimeoutMs) => {
       if (!text && !reasoning) parseWholeBody()
     }
     if (streamError && !text && !reasoning) throw streamError
-    return text || reasoning
+    return { text: text || reasoning, incomplete: !!streamError }
   }
 
   const reader = response.body.getReader()
@@ -211,9 +211,10 @@ const readStream = async (response, adapter, onToken, idleTimeoutMs) => {
     streamError = e
   }
   if (!text && !reasoning) parseWholeBody()
-  // a broken stream keeps the text that did arrive
+  // a broken stream keeps the text that did arrive, flagged incomplete
+  // so the caller can continue it instead of applying a half answer
   if (streamError && !text && !reasoning) throw streamError
-  return text || reasoning
+  return { text: text || reasoning, incomplete: !!streamError }
 }
 
 /*
@@ -289,14 +290,17 @@ const chat = async (options) => {
 
   if (stream) {
     let text = ''
+    let incomplete = false
     let streamError = null
     try {
-      text = await readStream(response, adapter, onToken, idleTimeoutMs)
+      const streamed = await readStream(response, adapter, onToken, idleTimeoutMs)
+      text = streamed.text
+      incomplete = streamed.incomplete
     } catch (e) {
       if (isAbortError(e, signal)) throw e
       streamError = e
     }
-    if (text || (signal && signal.aborted)) return { text, usage: {} }
+    if (text || (signal && signal.aborted)) return { text, usage: {}, incomplete }
     // The streamed response carried no answer (empty body, an endpoint
     // that does not stream through the proxy, a stream killed while a
     // slow model was thinking) : one non-streamed retry is better than
@@ -317,7 +321,7 @@ const chat = async (options) => {
     }
     if (parsed.text) {
       if (typeof onToken === 'function') onToken(parsed.text)
-      return { text: parsed.text, usage: parsed.usage }
+      return { text: parsed.text, usage: parsed.usage, incomplete: false }
     }
     if (parsed.reasoning) {
       if (typeof onToken === 'function') onToken(parsed.reasoning)
@@ -329,7 +333,7 @@ const chat = async (options) => {
 
   const json = await response.json()
   const parsed = adapter.parseChat(json)
-  return { text: parsed.text, usage: parsed.usage }
+  return { text: parsed.text, usage: parsed.usage, incomplete: false }
 }
 
 /*
