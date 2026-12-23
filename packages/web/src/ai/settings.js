@@ -17,7 +17,7 @@ const defaultSettings = () => ({
   customProviders: [],
   ai: {
     temperature: 0.2,
-    maxTokens: 4096,
+    maxTokens: 8192,
     systemPrompt: '',
     includeCode: true,
     autoFix: true,

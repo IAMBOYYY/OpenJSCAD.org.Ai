@@ -9,7 +9,7 @@
  * the network first, so an old version of the application is never kept.
  */
 
-const BUILD_HASH = '430d0e256e8c'
+const BUILD_HASH = 'a2a6e626b312'
 
 const CACHE_NAME = `jscad-studio-${BUILD_HASH}`
 

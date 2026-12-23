@@ -1,6 +1,6 @@
 const test = require('ava')
 
-const { findCodeBlocks, lastCodeBlock, scriptBlocks } = require('./codeBlock')
+const { findCodeBlocks, lastCodeBlock, scriptBlocks, extractLastCode } = require('./codeBlock')
 
 test('a code block is found', (t) => {
   const blocks = findCodeBlocks('here it is:\n```js\nconst a = 1\n```\nthanks')
@@ -39,4 +39,25 @@ test('a block without a language is a script when it exports', (t) => {
 test('a block without a language is not a script', (t) => {
   const blocks = scriptBlocks('```\nhello\n```')
   t.is(blocks.length, 0)
+})
+
+test('the last closed block is extracted as before', (t) => {
+  const block = extractLastCode('text\n```js\nconst a = 1\n```')
+  t.is(block.code, 'const a = 1\n')
+})
+
+test('an unclosed block (a cut answer) is salvaged to the end', (t) => {
+  const block = extractLastCode('here:\n```js\nconst car = 42\nmodule.exports = car')
+  t.is(block.language, 'js')
+  t.is(block.code, 'const car = 42\nmodule.exports = car')
+})
+
+test('a script without any fence is extracted from its first line', (t) => {
+  const block = extractLastCode('Sure!\nconst car = 42\nmodule.exports = car')
+  t.is(block.code, 'const car = 42\nmodule.exports = car')
+})
+
+test('a text without code has nothing to extract', (t) => {
+  t.is(extractLastCode('just an explanation'), undefined)
+  t.is(extractLastCode(''), undefined)
 })

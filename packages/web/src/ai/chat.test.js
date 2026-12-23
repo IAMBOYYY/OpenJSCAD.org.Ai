@@ -25,8 +25,18 @@ const projects = require('../storage/projects')
 // the apply loop evaluates the design in a worker, which does not exist
 // in the test environment : replace it with an always-ok stub, injected
 // before the chat module (which destructures it) is loaded
+const prepareState = { failFirst: false }
 require.cache[require.resolve('./apply')] = {
-  exports: { prepareApply: async (options) => ({ ok: true, code: options.code }) }
+  exports: {
+    prepareApply: async (options) => {
+      if (prepareState.failFirst) {
+        prepareState.failFirst = false
+        const fixed = await options.fix(options.code, 'boom')
+        return fixed ? { ok: true, code: fixed } : { ok: false, code: options.code, error: 'boom' }
+      }
+      return { ok: true, code: options.code }
+    }
+  }
 }
 // the version history of a project is not needed here
 projects.pushVersion = async () => undefined
@@ -75,6 +85,7 @@ const makeContext = (code) => {
 test.serial.beforeEach(() => {
   chat.clearHistory(projectId)
   aiClient.chat = originalChat
+  prepareState.failFirst = false
 })
 
 test.after.always(() => {
@@ -124,6 +135,10 @@ test.serial('the delete, create and question requests are recognized', (t) => {
   t.false(chat.isDeleteCodeRequest('make a car model'))
   t.true(chat.isCreateRequest('make a car model'))
   t.true(chat.isCreateRequest('create a drone with four rotors'))
+  t.true(chat.isCreateRequest('I want a car with big wheels'))
+  t.true(chat.isCreateRequest('give me a drone'))
+  t.true(chat.isUnclosedFence('```js\nconst a = 1'))
+  t.false(chat.isUnclosedFence('```js\nconst a = 1\n```'))
   t.false(chat.isCreateRequest('how do I make a gear?'))
   t.false(chat.isCreateRequest('what is a cube?'))
   t.true(chat.isQuestionRequest('how do I delete all code?'))
@@ -179,4 +194,42 @@ test.serial('"how do I delete all code?" is a question, not an order', async (t)
   const context = makeContext('const mine = 1')
   await chat.runChat({ provider: 'nvidia', model: '', text: 'how do I delete all code?' }, context)
   t.is(context.code, 'const mine = 1')
+})
+
+test.serial('a cut answer is continued once and its code is applied', async (t) => {
+  aiSettings.updateAiSettings({ autoApply: false })
+  let calls = 0
+  aiClient.chat = async (options) => {
+    calls++
+    const last = options.messages[options.messages.length - 1]
+    if (last && last.content.indexOf('Continue exactly') > -1) {
+      return { text: '\nmodule.exports = car\n```', usage: {} }
+    }
+    // cut in the middle of the code block, like a reasoning model whose
+    // token budget ran out
+    return { text: '```js\nconst car = 42', usage: {}, incomplete: true }
+  }
+  const context = makeContext('const old = 1')
+  await chat.runChat({ provider: 'nvidia', model: '', text: 'make a car model' }, context)
+  t.is(calls, 2)
+  t.true(context.code.indexOf('const car = 42') > -1)
+  t.true(context.code.indexOf('module.exports = car') > -1)
+})
+
+test.serial('a broken script is fixed by the provider that wrote it', async (t) => {
+  aiSettings.updateAiSettings({ autoApply: false })
+  prepareState.failFirst = true
+  const providersSeen = []
+  aiClient.chat = async (options) => {
+    providersSeen.push(options.provider.id)
+    const joined = options.messages.map((message) => message.content).join('\n')
+    if (joined.indexOf('The script fails with') > -1) {
+      return { text: '```js\nconst fixed = 2\nmodule.exports = fixed\n```', usage: {} }
+    }
+    return { text: '```js\nconst broken = (\n```', usage: {} }
+  }
+  const context = makeContext('')
+  await chat.runChat({ provider: 'nvidia', model: '', text: 'make a car model' }, context)
+  t.deepEqual(providersSeen, ['nvidia', 'nvidia'])
+  t.true(context.code.indexOf('const fixed = 2') > -1)
 })
