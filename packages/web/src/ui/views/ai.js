@@ -361,6 +361,9 @@ const renderSettings = () => {
   content.appendChild(toggle('Stream the answer', 'stream'))
   content.appendChild(toggle('Remember the keys', 'rememberKeys'))
   content.appendChild(toggle('Always use the proxy', 'alwaysUseProxy'))
+  content.appendChild(toggle('Split the work across my API keys', 'multiKey'))
+  content.appendChild(toggle('Vision review of the render (automatic)', 'autoVisionReview'))
+  content.appendChild(toggle('Allow multi-file answers', 'multiFile'))
 
   const providers = aiSettings.getProviders().filter((provider) => provider.enabled)
   const target = create('select', 'aiInput')

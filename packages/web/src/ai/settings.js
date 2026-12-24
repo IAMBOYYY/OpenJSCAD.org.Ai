@@ -26,6 +26,14 @@ const defaultSettings = () => ({
     defaultTarget: 'gemini',
     alwaysUseProxy: false,
     rememberKeys: true,
+    // several API keys on several providers : the same request is sent to
+    // them all, and the first answer whose code renders wins
+    multiKey: true,
+    // after a successful build, a vision model of the configured providers
+    // looks at a screenshot of the render and improves the model
+    autoVisionReview: true,
+    // the models may split a detailed design into several files
+    multiFile: true,
     favorites: ['gemini'],
     roles: {
       analyst: { provider: 'gemini', model: '' },

@@ -16,7 +16,12 @@ RULES
 - Short comments for each parameter.
 - Use plain ES2017 JavaScript: no optional chaining, no nullish coalescing.
 - If the user asks to change one part, return the complete file but keep all other functions and parameter names unchanged.
-- Output format: one \`\`\`js code block with the full script, then at most 3 short bullet points. No other text.`
+- Output format: one \`\`\`js code block with the full script, then at most 3 short bullet points. No other text.
+- MULTI-FILE designs: for a large or very detailed model you MAY split the code into several files, one \`\`\`js block per file. The FIRST line of each block names the file: // file: index.js (also // file: parts/wheel.js, // file: parts/axle.js, folders allowed). The entry file is always index.js at the root; it requires the others with require('./parts/wheel') and exports { main, getParameterDefinitions }. Only split when the model is big; a small model stays one file, no marker needed.`
+
+const VISION_REVIEW_SYSTEM_PROMPT = `You are reviewing a JSCAD 3D model. You receive a screenshot of the rendered model and its current code (one or several files).
+Compare the screenshot with what the user asked for. If the model looks correct, answer with exactly: OK
+Otherwise return the complete corrected code: keep the same file split (the same // file: markers), the same parameters and function names, and fix what is visibly wrong (missing parts, wrong proportions, wrong placement, parts floating or intersecting, wrong orientation). Use only require('@jscad/modeling') and plain ES2017 JavaScript. Output only the code blocks, nothing else.`
 
 const ANALYST_SYSTEM_PROMPT = `You analyse images of objects so another AI can model them in parametric CAD (JSCAD).
 Return:
@@ -58,5 +63,6 @@ module.exports = {
   ANALYST_SYSTEM_PROMPT,
   PLANNER_SYSTEM_PROMPT,
   FIXER_SYSTEM_PROMPT,
+  VISION_REVIEW_SYSTEM_PROMPT,
   getSystemPrompt
 }

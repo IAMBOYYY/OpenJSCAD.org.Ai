@@ -190,6 +190,23 @@ const context = {
     editorApi.setCode(code)
   },
 
+  getFiles: () => editorApi.getFiles(),
+
+  setFiles: async (files) => {
+    editorApi.setFiles(files)
+    if (files && files.length > 1) {
+      context.showInfo(`Applied ${files.length} files: ${files.map((file) => file.path).join(', ')}`)
+    }
+  },
+
+  // a screenshot of the current render, for the automatic vision review.
+  // The render lands in a worker, so give it a moment first.
+  takeScreenshot: async () => {
+    await new Promise((resolve) => setTimeout(resolve, 700))
+    const { takeScreenshot } = require('./screenshot')
+    return takeScreenshot()
+  },
+
   getParamValues: () => {
     const state = currentState()
     return state && state.design ? state.design.parameterValues || {} : {}

@@ -84,17 +84,46 @@ const openProject = async (id) => {
   projects.setCurrentId(project.id)
   commands.send({ type: 'setProjectName', data: project.name })
   await waitFor(() => editorApi.isReady())
-  const code = await repairCode(project.code)
-  if (code !== project.code) {
-    // persist the repair, so the broken design is not loaded again
-    try {
-      await projects.saveProject(Object.assign({}, project, { code }))
-    } catch (e) {
-      // best effort : the repaired code is used anyway
+  if (Array.isArray(project.files) && project.files.length) {
+    // a multi-file project : repair every file, then load the whole set
+    const repaired = []
+    let changed = false
+    for (const file of project.files) {
+      let fileCode = file.code || ''
+      try {
+        const fixed = await repairCode(fileCode)
+        if (fixed !== fileCode) {
+          changed = true
+          fileCode = fixed
+        }
+      } catch (e) {
+        // best effort : the original file is used anyway
+      }
+      repaired.push({ path: file.path, code: fileCode })
     }
+    editorApi.setFiles(repaired)
+    editorApi.setBaseline(editorApi.getCode())
+    if (changed) {
+      try {
+        await projects.saveProject(Object.assign({}, project, { files: repaired, code: editorApi.getCode() }))
+      } catch (e) {
+        // best effort
+      }
+    }
+  } else {
+    const code = await repairCode(project.code)
+    if (code !== project.code) {
+      // persist the repair, so the broken design is not loaded again
+      try {
+        await projects.saveProject(Object.assign({}, project, { code }))
+      } catch (e) {
+        // best effort : the repaired code is used anyway
+      }
+    }
+    // reset the file list too : a previous multi-file project must not leak in
+    editorApi.setFiles([{ path: 'index.js', code }])
+    editorApi.setBaseline(code)
   }
-  editorApi.setCode(code)
-  editorApi.setBaseline(code)
   editorApi.render()
   await waitFor(() => getParamControls().length > 0)
   applyParamValuesToControls(project.paramValues)
@@ -102,10 +131,11 @@ const openProject = async (id) => {
   return project
 }
 
-const createProject = async (name, code) => {
+const createProject = async (name, code, files) => {
   const project = await projects.createProject({
     name: name || 'Untitled',
     code: code === undefined ? editorApi.getCode() : code,
+    files: files || (code === undefined ? editorApi.getFiles() : undefined),
     paramValues: {}
   })
   projects.setCurrentId(project.id)
@@ -141,7 +171,14 @@ const exportProject = async (id) => {
   const project = await projects.getProject(id)
   if (!project) return
   const filename = `${project.name.replace(/[^a-z0-9-_]+/gi, '_') || 'project'}.js`
-  download(new Blob([project.code], { type: 'text/javascript' }), filename)
+  const files = Array.isArray(project.files) ? project.files : []
+  const isMulti = files.length > 1 || files.some((file) => file.path.indexOf('/') > -1)
+  // a multi-file project is exported as one script with // file: markers,
+  // which the AI (and the file-aware importers) can split back apart
+  const content = isMulti
+    ? files.map((file) => `// file: ${file.path}\n${file.code}`).join('\n\n')
+    : project.code
+  download(new Blob([content], { type: 'text/javascript' }), filename)
 }
 
 const exportAll = async () => {
@@ -264,12 +301,12 @@ const initializeProjects = async () => {
   }
 
   const current = await projects.getCurrentProject()
-  if (current && current.code) {
+  if (current && (current.code || (Array.isArray(current.files) && current.files.length))) {
     await openProject(current.id)
     return current
   }
   const list = await projects.listProjects()
-  if (list.length && list[0].code) {
+  if (list.length && (list[0].code || (Array.isArray(list[0].files) && list[0].files.length))) {
     await openProject(list[0].id)
     return list[0]
   }
@@ -291,9 +328,23 @@ const offerDraftRestore = async () => {
   if (draftUpdated <= currentUpdated) return false
   const { showToastWithAction } = require('../views/toast')
   showToastWithAction('A newer draft was found', 'Restore draft', async () => {
-    const code = await repairCode(draft.code)
-    editorApi.setCode(code)
-    editorApi.setBaseline(code)
+    if (Array.isArray(draft.files) && draft.files.length) {
+      const repaired = []
+      for (const file of draft.files) {
+        let fileCode = file.code || ''
+        try {
+          fileCode = await repairCode(fileCode)
+        } catch (e) {
+          // best effort : the original file is used anyway
+        }
+        repaired.push({ path: file.path, code: fileCode })
+      }
+      editorApi.setFiles(repaired)
+    } else {
+      const code = await repairCode(draft.code)
+      editorApi.setFiles([{ path: 'index.js', code }])
+    }
+    editorApi.setBaseline(editorApi.getCode())
     editorApi.render()
     await projects.clearDraft()
     showToast('Draft restored', 'success')
@@ -312,6 +363,7 @@ const startDraftAutosave = (getState) => {
       const design = (state && state.design) || {}
       await projects.saveDraft({
         code: editorApi.getCode(),
+        files: editorApi.getFiles(),
         paramValues: design.parameterValues || {}
       })
     } catch (e) {

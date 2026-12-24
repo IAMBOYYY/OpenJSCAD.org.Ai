@@ -1,7 +1,10 @@
 const { parse, resolveModel, help } = require('./commands')
-const { lastCodeBlock, scriptBlocks, extractLastCode } = require('./codeBlock')
+const { lastCodeBlock, scriptBlocks, extractLastCode, extractCodeFiles } = require('./codeBlock')
 const { findNamedFunction, spliceFunction, findFunction, extractFunctionNames } = require('./splice')
-const { prepareApply } = require('./apply')
+const { prepareApply, prepareApplyFiles } = require('./apply')
+const { normalizeFiles, pickMainFile } = require('./files')
+const visionReview = require('./vision')
+const aiModels = require('./models')
 const { runPipeline } = require('./pipeline')
 const aiSettings = require('./settings')
 const aiClient = require('./client')
@@ -314,12 +317,23 @@ const buildMessages = (history, text, context) => {
 
   const settings = aiSettings.getSettings()
   if (settings.ai.includeCode) {
-    const code = buildCodeContext(context.getCode(), text)
-    if (code) {
+    const files = (context && typeof context.getFiles === 'function') ? normalizeFiles(context.getFiles() || []) : []
+    if (files.length > 1) {
+      // a multi-file project : every file, with its // file: marker, so
+      // the model can return the same split (or change it)
+      const dump = files.map((file) => `// file: ${file.path}\n${file.code}`).join('\n\n')
       messages.push({
         role: 'user',
-        content: `This is the current JSCAD script:\n\`\`\`js\n${code}\n\`\`\``
+        content: `This is the current project (several files):\n\`\`\`js\n${dump}\n\`\`\``
       })
+    } else {
+      const code = buildCodeContext(context.getCode(), text)
+      if (code) {
+        messages.push({
+          role: 'user',
+          content: `This is the current JSCAD script:\n\`\`\`js\n${code}\n\`\`\``
+        })
+      }
     }
   }
 
@@ -410,7 +424,8 @@ const applyCode = async (code, label, context, options) => {
   })
 
   if (!prepared.ok) {
-    context.showError(`The code does not run: ${prepared.error}`)
+    if (typeof opts.onError === 'function') opts.onError(prepared.error)
+    if (!opts.silentError) context.showError(`The code does not run: ${prepared.error}`)
     return false
   }
 
@@ -432,6 +447,88 @@ const applyCode = async (code, label, context, options) => {
 }
 
 /*
+ * The files currently in the editor (multi-file aware, with a fallback
+ * to the single main script of older contexts).
+ */
+const currentFilesOf = (context) => {
+  if (context && typeof context.getFiles === 'function') {
+    const files = normalizeFiles(context.getFiles() || [])
+    if (files.length) return files
+  }
+  return [{ path: 'index.js', code: (context && context.getCode()) || '' }]
+}
+
+const mainCodeOf = (files) => {
+  const main = pickMainFile(normalizeFiles(files || []))
+  return main ? main.code : ''
+}
+
+/*
+ * Apply a multi-file design : the same safe loop as applyCode (dry run
+ * in a worker, fix retries, version snapshot), with a set of files.
+ *
+ * options: { force, render, fixProvider, fixModel, silentError, onError }
+ */
+const applyFiles = async (files, label, context, options) => {
+  const opts = options || {}
+  const projectId = context.getProjectId()
+  const settings = aiSettings.getSettings()
+  const currentFiles = currentFilesOf(context)
+  const currentCode = mainCodeOf(currentFiles)
+
+  const prepared = await prepareApplyFiles({
+    files,
+    autoFix: settings.ai.autoFix,
+    fix: async (broken, error) => {
+      const fixer = settings.ai.roles.fixer
+      const provider = (opts.fixProvider && opts.fixProvider.id ? opts.fixProvider : undefined) || getProvider(fixer.provider)
+      if (!provider) return undefined
+      try {
+        const dump = broken.map((file) => `// file: ${file.path}\n${file.code}`).join('\n\n')
+        const result = await sendToProvider({
+          provider,
+          model: opts.fixModel || fixer.model || provider.defaultModel,
+          system: prompts.FIXER_SYSTEM_PROMPT,
+          messages: [
+            { role: 'user', content: `These files fail with: ${error}\n\n\`\`\`js\n${dump}\n\`\`\`` }
+          ]
+        })
+        const fixed = extractCodeFiles(result.text)
+        return fixed.length ? fixed : undefined
+      } catch (e) {
+        return undefined
+      }
+    }
+  })
+
+  if (!prepared.ok) {
+    if (typeof opts.onError === 'function') opts.onError(prepared.error)
+    if (!opts.silentError) context.showError(`The code does not run: ${prepared.error}`)
+    return false
+  }
+
+  const finalFiles = prepared.files
+  context.showDiff(currentCode, mainCodeOf(finalFiles))
+
+  if (!settings.ai.autoApply && !opts.force && finalFiles.length === 1) {
+    context.showApplyButton(mainCodeOf(finalFiles), label)
+    return true
+  }
+
+  // a snapshot, before the files are replaced
+  await projects.pushVersion(projectId, label || 'before AI', currentCode, currentFiles)
+  pushUndo(projectId, currentCode)
+
+  if (typeof context.setFiles === 'function') {
+    await context.setFiles(finalFiles)
+  } else {
+    await context.setCode(mainCodeOf(finalFiles))
+  }
+  if (opts.render !== false) context.render()
+  return true
+}
+
+/*
  * A targeted edit : only one function is replaced.
  * The answer may contain only that function, or the complete file : in both
  * cases only the declaration of the function is taken.
@@ -446,6 +543,94 @@ const tryTargetedEdit = (answer, currentCode, name) => {
   return {
     name,
     code: spliceFunction(currentCode, name, found.declaration)
+  }
+}
+
+/*
+ * The providers the user gave a key to (enabled, not the pipeline).
+ */
+const keyedProviders = () => aiSettings.getProviders()
+  .filter((candidate) => candidate && candidate.enabled !== false && candidate.id !== 'pipeline' && aiSettings.getApiKey(candidate.id))
+
+const MAX_EXTRA_PROVIDERS = 2
+
+/*
+ * Multi-key collaboration : the same request is also sent to the other
+ * keyed providers, in parallel with the chosen one. Their answers are
+ * candidates : the first whose code actually renders is applied, so
+ * several models join forces without ever doing worse than one alone.
+ * Returns promises of { provider, model, text } (or null).
+ */
+const startExtraCandidates = (settings, primary, messages, allImages, opts, signal) => {
+  if (!settings.ai.multiKey) return []
+  const extras = keyedProviders()
+    .filter((candidate) => candidate.id !== primary.id)
+    .slice(0, MAX_EXTRA_PROVIDERS)
+  const system = (opts && opts.system) || prompts.getSystemPrompt(settings.ai)
+  return extras.map(async (candidate) => {
+    try {
+      const resolvedExtra = await resolveProviderModel(candidate)
+      if (!resolvedExtra || !resolvedExtra.model) return null
+      const result = await sendToProvider({
+        provider: candidate,
+        model: resolvedExtra.model,
+        messages,
+        images: candidate.vision ? allImages : [],
+        system,
+        signal
+      })
+      return { provider: candidate, model: resolvedExtra.model, text: result && result.text }
+    } catch (e) {
+      return null
+    }
+  })
+}
+
+/*
+ * After a successful build : let a vision model of the configured
+ * providers look at a screenshot of the render and improve the model.
+ * The selected chat model of the user is never changed (the review
+ * uses an explicit provider + model), and every failure is silent.
+ */
+const maybeVisionReview = async (options) => {
+  const opts = options || {}
+  const { settings, context, provider } = opts
+  try {
+    if (!settings || !settings.ai.autoVisionReview) return undefined
+    if (!context || typeof context.takeScreenshot !== 'function') return undefined
+    return await visionReview.reviewRender({
+      requestText: opts.requestText,
+      files: currentFilesOf(context),
+      findVision: () => visionReview.findVisionModel({
+        providers: keyedProviders(),
+        preferredProviderId: provider && provider.id,
+        listModels: (candidate) => aiModels.getModels(candidate, aiSettings.getApiKey(candidate.id))
+      }),
+      takeScreenshot: () => context.takeScreenshot(),
+      chat: ({ provider: visionProvider, model, system, messages, images }) => sendToProvider({
+        provider: visionProvider,
+        model,
+        system,
+        messages,
+        images
+      }),
+      applyImproved: (files, vision) => {
+        const applyOpts = {
+          force: true,
+          silentError: true,
+          fixProvider: vision && vision.provider,
+          fixModel: vision && vision.model
+        }
+        return files.length > 1
+          ? applyFiles(files, 'before AI: vision review', context, applyOpts)
+          : applyCode(files[0].code, 'before AI: vision review', context, applyOpts)
+      },
+      showInfo: (message) => {
+        if (typeof context.showInfo === 'function') context.showInfo(message)
+      }
+    })
+  } catch (e) {
+    return undefined
   }
 }
 
@@ -516,6 +701,9 @@ const runChat = async (parsed, context, options) => {
   context.setBusy(true)
   let streamed = ''
 
+  // the other keyed providers answer the same request in parallel
+  const extraPromises = startExtraCandidates(settings, provider, messages, opts.images || (typeof context.getImages === 'function' ? context.getImages() : []), opts, context.getSignal())
+
   try {
     const result = await sendToProvider({
       provider,
@@ -566,14 +754,65 @@ const runChat = async (parsed, context, options) => {
     context.updateAssistant(bubble.id, text)
 
     const targeted = tryTargetedEdit(text, currentCode, target)
-    const block = extractLastCode(text)
-    if (block && wantsApply) {
-      const code = targeted ? targeted.code : block.code
-      await applyCode(code, `before AI: ${parsed.text.slice(0, 60)}`, context, {
+    const label = `before AI: ${parsed.text.slice(0, 60)}`
+    const applyErrors = []
+    const onError = (error) => { applyErrors.push(error) }
+
+    // apply one answer (single script or several files), silently :
+    // the caller reports a single error when no candidate worked
+    const tryApplyAnswer = async (answerText, answerProvider, answerModel, isPrimary) => {
+      if (!answerText) return false
+      if (settings.ai.multiFile) {
+        const files = extractCodeFiles(answerText)
+        if (files.length > 1) {
+          return applyFiles(files, label, context, {
+            force: forced,
+            fixProvider: answerProvider,
+            fixModel: answerModel,
+            silentError: true,
+            onError
+          })
+        }
+      }
+      const found = extractLastCode(answerText)
+      if (!found) return false
+      const code = (isPrimary && targeted) ? targeted.code : found.code
+      return applyCode(code, label, context, {
         force: forced,
-        fixProvider: provider,
-        fixModel: resolved.model
+        fixProvider: answerProvider,
+        fixModel: answerModel,
+        silentError: true,
+        onError
       })
+    }
+
+    let applied = false
+    if (wantsApply) {
+      applied = await tryApplyAnswer(text, provider, resolved.model, true)
+      if (!applied) {
+        for (const pending of extraPromises) {
+          const candidate = await pending
+          if (!candidate) continue
+          applied = await tryApplyAnswer(candidate.text, candidate.provider, candidate.model, false)
+          if (applied) {
+            if (typeof context.showInfo === 'function') {
+              context.showInfo(`${candidate.provider.name || candidate.provider.id} produced the working version`)
+            }
+            break
+          }
+        }
+      }
+      if (!applied && hadText) {
+        context.showError(applyErrors.length
+          ? `The code does not run: ${applyErrors[0]}`
+          : 'No working code in the answers: the current model is unchanged')
+      }
+    }
+
+    // the build rendered : a vision model (when the configured
+    // providers offer one) reviews the screenshot and improves it
+    if (applied) {
+      await maybeVisionReview({ settings, context, provider, requestText: parsed.text })
     }
   } catch (error) {
     const current = streamed || context.getMessageText(bubble.id)
@@ -927,6 +1166,10 @@ module.exports = {
   clearAllCode,
   isUnclosedFence,
   continueAnswer,
+  applyFiles,
+  maybeVisionReview,
+  keyedProviders,
+  currentFilesOf,
   clearHistory,
   getAliases,
   getProvider,

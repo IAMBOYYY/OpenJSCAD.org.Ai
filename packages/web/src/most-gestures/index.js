@@ -3,7 +3,7 @@ const { normalizeWheel, preventDefault, touchCount } = require('./utils')
 const { presses } = require('./presses')
 const { taps } = require('./taps')
 const { drags } = require('./drags')
-const { zooms } = require('./zooms')
+const { zooms, twoFingerPans } = require('./zooms')
 
 /**
  * returns an object of base interactions from dom events, on the target element.
@@ -109,6 +109,7 @@ const pointerGestures = (input, options) => {
   const taps$ = taps(press$, settings)
   const drags$ = drags(baseInteractions, settings)
   const zooms$ = zooms(baseInteractions, settings)
+  const pans$ = twoFingerPans(baseInteractions, settings)
 
   // FIXME: use 'press' as higher level above tap & click
 
@@ -117,7 +118,8 @@ const pointerGestures = (input, options) => {
     holds: holds$,
     taps: taps$,
     drags: drags$,
-    zooms: zooms$
+    zooms: zooms$,
+    pans: pans$
   }
 }
 

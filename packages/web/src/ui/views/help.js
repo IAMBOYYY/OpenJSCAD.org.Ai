@@ -29,6 +29,15 @@ const help = (state, i18n) => {
         </ul>
       </div>
       <div>
+        <h3>${i18n`Moving the view`}:</h3>
+        <ul>
+          <li>${i18n`Drag (one finger / left mouse): rotate`}</li>
+          <li>${i18n`Right-drag, Shift-drag, two-finger drag, or the arrow keys: move along X/Y to inspect a part`}</li>
+          <li>${i18n`Scroll, pinch, or + / - keys: zoom along Z`}</li>
+          <li>${i18n`Double-tap / double-click, or the 0 key: fit the whole model`}</li>
+        </ul>
+      </div>
+      <div>
         <h3>${i18n`Examples`}:</h3>
         ${exampleUl}
       </div>

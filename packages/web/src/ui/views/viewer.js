@@ -140,13 +140,14 @@ const viewer = (state, i18n) => {
       }
     }
 
-    // rotate & pan
+    // rotate & pan : drag rotates, Shift-drag and right-drag move the view
     gestures.drags
       .forEach((data) => {
         const ev = data.originalEvents[0]
         const { x, y } = data.delta
         const shiftKey = (ev.shiftKey === true) || (ev.touches && ev.touches.length > 1)
-        if (shiftKey) {
+        const rightButton = data.type === 'mouse' && (ev.button === 2 || ev.buttons === 2)
+        if (shiftKey || rightButton) {
           panDelta[0] += x
           panDelta[1] += y
         } else {
@@ -154,6 +155,34 @@ const viewer = (state, i18n) => {
           rotateDelta[1] -= y
         }
       })
+
+    // two-finger drag : move the view along X/Y (pinching still zooms)
+    if (gestures.pans) {
+      gestures.pans
+        .forEach((data) => {
+          panDelta[0] += data.delta.x
+          panDelta[1] += data.delta.y
+        })
+    }
+
+    // keyboard : arrow keys move the view along X/Y, + / - along Z, 0 fits
+    window.addEventListener('keydown', (event) => {
+      const target = event.target
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) return
+      const step = event.shiftKey ? 120 : 40
+      let handled = true
+      switch (event.key) {
+        case 'ArrowLeft': panDelta[0] += step; break
+        case 'ArrowRight': panDelta[0] -= step; break
+        case 'ArrowUp': panDelta[1] -= step; break
+        case 'ArrowDown': panDelta[1] += step; break
+        case '+': case '=': case 'PageUp': zoomDelta -= 60; break
+        case '-': case '_': case 'PageDown': zoomDelta += 60; break
+        case '0': zoomToFit = true; break
+        default: handled = false
+      }
+      if (handled) event.preventDefault()
+    })
 
     // zoom
     gestures.zooms
