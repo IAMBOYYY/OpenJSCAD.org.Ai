@@ -29,9 +29,13 @@ const actions = ({ sources }) => {
 
   const currentDesign = () => (latestState && latestState.design) || {}
 
-  // persist the current code, as part of the current project
-  const persist = async (code) => {
+  // persist the current code (and the whole file set), as part of the
+  // current project. Accepts the editor payload { code, files } or a
+  // plain code string (older callers).
+  const persist = async (payload) => {
     const design = currentDesign()
+    const code = typeof payload === 'string' ? payload : (payload && payload.code) || ''
+    const files = (payload && payload.files) || editorApi.getFiles()
     let currentId = projects.getCurrentId()
     if (!currentId) {
       const created = await projects.createProject({ name: 'Untitled', code: '', paramValues: {} })
@@ -43,17 +47,18 @@ const actions = ({ sources }) => {
       id: currentId,
       name: (project && project.name) || design.name || 'Untitled',
       code,
+      files,
       paramValues: design.parameterValues || {}
     })
     await projects.saveProject(updated)
-    await projects.pushVersion(currentId, 'manual save', code)
+    await projects.pushVersion(currentId, 'manual save', code, files)
     showToast('Saved', 'success')
     return updated
   }
 
   const save = async () => {
     const code = editorApi.getCode()
-    const updated = await persist(code)
+    const updated = await persist({ code, files: editorApi.getFiles() })
     editorApi.setBaseline(code)
     return updated
   }

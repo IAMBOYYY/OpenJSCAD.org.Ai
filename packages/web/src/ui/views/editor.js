@@ -21,6 +21,27 @@ let suppressChange = false
 let saveHandler
 let lastSyncedMainPath = ''
 let lastSyncedSource = ''
+let lastSyncedFilesSig = ''
+
+/*
+ * The files of the project : [{ path, code }]. The editor buffer always
+ * shows (and edits) the active file. getCode() stays backward compatible :
+ * it returns the code of the main file (index.js), as before multi-file.
+ */
+let filesList = [{ path: 'index.js', code: '' }]
+let activePath = 'index.js'
+let baselineFilesSig = ''
+
+const {
+  normalizeFiles, normalizePath, pickMainFile,
+  filesToEntries, entriesToFiles, filesSignature
+} = require('../../ai/files')
+
+let fileSelectEl
+let deleteFileBtnEl
+let nameRowEl
+let nameInputEl
+let nameKind = 'file'
 
 const changeCallbacks = []
 
@@ -60,6 +81,82 @@ const createFileTree = (source) => {
     return [{ ext: 'js', fullPath: '/changes.js', mimetype: 'javascript', name: 'changes.js', source }]
   }
   return null
+}
+
+const mainFileOf = (list) => pickMainFile(list) || (list && list[0])
+
+const isMultiFile = (list) => (list || []).length > 1 || (list || []).some((file) => file.path.indexOf('/') > -1)
+
+/*
+ * The buffer is the source of truth for the active file : copy it back
+ * into the file list before reading the list anywhere.
+ */
+const syncBufferToActive = () => {
+  if (!editor) return
+  const entry = filesList.find((file) => file.path === activePath)
+  if (entry) entry.code = editor.getValue()
+}
+
+const getFilesList = () => {
+  syncBufferToActive()
+  return normalizeFiles(filesList)
+}
+
+const mainCode = () => {
+  const main = mainFileOf(getFilesList())
+  return main ? main.code : ''
+}
+
+// the pristine file set (empty index.js) is the initial baseline
+baselineFilesSig = filesSignature(filesList)
+
+/*
+ * The tree to evaluate : the legacy single file for a one-file project,
+ * the folder tree for a multi-file project. An empty main file evaluates
+ * to nothing (as before : the previous render stays on screen).
+ */
+const createFileTreeFromFiles = () => {
+  const files = getFilesList()
+  const main = mainFileOf(files)
+  if (!main || !main.code) return null
+  if (!isMultiFile(files)) return createFileTree(main.code)
+  return filesToEntries(files)
+}
+
+const loadActiveIntoEditor = () => {
+  if (!editor) return
+  const entry = filesList.find((file) => file.path === activePath) || filesList[0]
+  suppressChange = true
+  editor.setValue(entry ? entry.code : '')
+  editor.setCursor(0, 0)
+  editor.refresh()
+  suppressChange = false
+}
+
+const refreshFileBar = () => {
+  if (!fileSelectEl) return
+  fileSelectEl.innerHTML = ''
+  filesList.forEach((file) => {
+    const option = document.createElement('option')
+    option.value = file.path
+    option.textContent = file.path
+    fileSelectEl.appendChild(option)
+  })
+  fileSelectEl.value = activePath
+  if (deleteFileBtnEl) deleteFileBtnEl.disabled = filesList.length <= 1
+}
+
+const showNameRow = (kind) => {
+  if (!nameRowEl || !nameInputEl) return
+  nameKind = kind
+  nameInputEl.placeholder = kind === 'folder' ? 'parts (folder)' : 'parts/wheel.js'
+  nameRowEl.hidden = false
+  nameInputEl.value = ''
+  if (typeof nameInputEl.focus === 'function') nameInputEl.focus()
+}
+
+const hideNameRow = () => {
+  if (nameRowEl) nameRowEl.hidden = true
 }
 
 const notifyChange = (code) => {
@@ -108,14 +205,53 @@ const createWrapper = (state, callbackToStream) => {
     }
     // delete all the code of the editor, with an undo in the toast
     toolbar.querySelector('#clearCodeBtn').onclick = () => {
-      const previous = editorApi.getCode()
-      if (!previous) return
-      editorApi.setCode('')
+      const previousFiles = editorApi.getFiles()
+      if (!previousFiles.some((file) => file.code)) return
+      editorApi.setFiles(previousFiles.map((file) => ({ path: file.path, code: '' })))
       const { showToastWithAction } = require('./toast')
       showToastWithAction('All code deleted', 'Undo', () => {
-        editorApi.setCode(previous)
+        editorApi.setFiles(previousFiles)
       })
     }
+
+    // the file bar : multi-file projects (index.js + parts/...)
+    const fileBar = html`<div class='editorFileBar'>
+      <select id='fileSelect' class='editorFileSelect' title='Open a file of the project'></select>
+      <button type='button' id='newFileBtn' class='editorToolbarButton' title='Create a new file'>+ File</button>
+      <button type='button' id='newFolderBtn' class='editorToolbarButton' title='Create a new folder'>+ Folder</button>
+      <button type='button' id='deleteFileBtn' class='editorToolbarButton editorToolbarDanger' title='Delete the open file'>Delete file</button>
+    </div>`
+    wrapper.insertBefore(fileBar, textarea)
+    fileSelectEl = fileBar.querySelector('#fileSelect')
+    deleteFileBtnEl = fileBar.querySelector('#deleteFileBtn')
+    fileSelectEl.onchange = () => editorApi.openFile(fileSelectEl.value)
+    fileBar.querySelector('#newFileBtn').onclick = () => showNameRow('file')
+    fileBar.querySelector('#newFolderBtn').onclick = () => showNameRow('folder')
+    deleteFileBtnEl.onclick = () => editorApi.deleteActiveFile()
+
+    // inline naming row for the new file / folder
+    const nameRow = html`<div class='editorFileNameRow' hidden>
+      <input id='fileNameInput' class='editorFileNameInput' type='text' autocapitalize='off' autocorrect='off' spellcheck='false' autocomplete='off'>
+      <button type='button' id='fileNameOk' class='editorToolbarButton'>Create</button>
+      <button type='button' id='fileNameCancel' class='editorToolbarButton'>Cancel</button>
+    </div>`
+    wrapper.insertBefore(nameRow, textarea)
+    nameRowEl = nameRow.querySelector('.editorFileNameRow') || nameRow
+    nameInputEl = nameRow.querySelector('#fileNameInput')
+    nameRow.querySelector('#fileNameOk').onclick = () => {
+      editorApi.createFile(nameInputEl.value, nameKind === 'folder')
+      hideNameRow()
+    }
+    nameRow.querySelector('#fileNameCancel').onclick = () => hideNameRow()
+    nameInputEl.onkeydown = (e) => {
+      if (e.key === 'Enter') {
+        editorApi.createFile(nameInputEl.value, nameKind === 'folder')
+        hideNameRow()
+      } else if (e.key === 'Escape') {
+        hideNameRow()
+      }
+    }
+    refreshFileBar()
 
     // and add the editor
     try {
@@ -142,7 +278,8 @@ const createWrapper = (state, callbackToStream) => {
     editor.on('change', (cm, change) => {
       if (suppressChange) return
       if (change.origin === 'setValue') return
-      notifyChange(cm.getValue())
+      syncBufferToActive()
+      notifyChange(mainCode())
     })
 
     // inject style sheet for the editor
@@ -163,11 +300,12 @@ const isEditorFocused = () => {
 }
 
 const save = async () => {
-  const code = editor ? editor.getValue() : ''
+  const payload = { code: mainCode(), files: getFilesList() }
   if (saveHandler) {
-    await saveHandler(code)
+    await saveHandler(payload)
   }
-  baseline = code
+  baseline = payload.code
+  baselineFilesSig = filesSignature(payload.files)
 }
 
 /*
@@ -175,18 +313,94 @@ const save = async () => {
  * No globals, except window.__jscadStudio (see index.js)
  */
 const editorApi = {
-  getCode: () => (editor ? editor.getValue() : ''),
+  // the code of the main file (index.js) : the historic single-file view
+  getCode: () => mainCode(),
 
+  /*
+   * Set the code of the main file (index.js). In a one-file project that
+   * is the only file ; in a multi-file project an AI answer or an undo
+   * always lands in the entry file, never in a part file.
+   */
   setCode: (code, options) => {
     const opts = options || {}
+    const value = code === undefined || code === null ? '' : code
+    syncBufferToActive()
+    const main = mainFileOf(filesList)
+    if (main) main.code = value
+    else filesList = [{ path: 'index.js', code: value }]
     if (!editor) return
-    suppressChange = true
-    editor.setValue(code === undefined || code === null ? '' : code)
-    editor.setCursor(0, 0)
-    editor.refresh()
-    suppressChange = false
-    if (!opts.silent) notifyChange(editor.getValue())
+    loadActiveIntoEditor()
+    if (!opts.silent) notifyChange(mainCode())
   },
+
+  // all the files of the project [{ path, code }]
+  getFiles: () => getFilesList(),
+
+  // replace the whole file set (AI multi-file answers, project loading)
+  setFiles: (files, options) => {
+    const opts = options || {}
+    const list = normalizeFiles(files || [])
+    filesList = list.length ? list : [{ path: 'index.js', code: '' }]
+    const main = mainFileOf(filesList)
+    activePath = main ? main.path : filesList[0].path
+    loadActiveIntoEditor()
+    refreshFileBar()
+    if (!opts.silent) notifyChange(mainCode())
+  },
+
+  // open another file in the buffer (the current edits are kept)
+  openFile: (path) => {
+    const target = normalizePath(path)
+    if (!target || target === activePath) return false
+    if (!filesList.some((file) => file.path === target)) return false
+    syncBufferToActive()
+    activePath = target
+    loadActiveIntoEditor()
+    refreshFileBar()
+    notifyChange(mainCode())
+    return true
+  },
+
+  // create a file (or a folder, with an index.js inside) and open it
+  createFile: (rawPath, isFolder) => {
+    syncBufferToActive()
+    const wanted = isFolder
+      ? normalizePath(`${String(rawPath || '').trim()}/index.js`)
+      : normalizePath(rawPath)
+    if (!wanted) return null
+    let path = wanted
+    let counter = 1
+    while (filesList.some((file) => file.path === path)) {
+      counter++
+      path = wanted.replace(/\.js$/, `${counter}.js`)
+      if (counter > 50) return null
+    }
+    const stub = isFolder
+      ? '// new folder : export a part from here, or leave empty\nmodule.exports = {}\n'
+      : '// new file\n'
+    filesList.push({ path, code: stub })
+    activePath = path
+    loadActiveIntoEditor()
+    refreshFileBar()
+    notifyChange(mainCode())
+    return path
+  },
+
+  // delete the open file (never the last remaining one)
+  deleteActiveFile: () => {
+    if (filesList.length <= 1) return false
+    syncBufferToActive()
+    filesList = filesList.filter((file) => file.path !== activePath)
+    const main = mainFileOf(filesList)
+    activePath = main ? main.path : filesList[0].path
+    loadActiveIntoEditor()
+    refreshFileBar()
+    notifyChange(mainCode())
+    return true
+  },
+
+  getActivePath: () => activePath,
+  isMultiFile: () => isMultiFile(getFilesList()),
 
   getSelection: () => (editor ? editor.getSelection() : ''),
 
@@ -201,10 +415,10 @@ const editorApi = {
     return true
   },
 
-  // evaluate the current editor code only. NO save.
+  // evaluate the current editor files only. NO save.
   render: () => {
-    if (!editorCallbackToStream || !editor) return false
-    const fileTree = createFileTree(editor.getValue())
+    if (!editorCallbackToStream) return false
+    const fileTree = createFileTreeFromFiles()
     if (!fileTree) return false
     editorCallbackToStream.callback({ type: 'read', id: 'loadRemote', data: fileTree })
     return true
@@ -216,10 +430,7 @@ const editorApi = {
     return editorApi.render()
   },
 
-  isDirty: () => {
-    if (!editor) return false
-    return editor.getValue() !== baseline
-  },
+  isDirty: () => filesSignature(getFilesList()) !== baselineFilesSig,
 
   onChange: (callback) => {
     changeCallbacks.push(callback)
@@ -232,7 +443,11 @@ const editorApi = {
   // internal helpers, used by the views and the application shell
   isFocused: isEditorFocused,
   setSaveHandler: (handler) => { saveHandler = handler },
-  setBaseline: (code) => { baseline = code === undefined || code === null ? '' : code },
+  setBaseline: (code) => {
+    syncBufferToActive()
+    baseline = code === undefined || code === null ? mainCode() : code
+    baselineFilesSig = filesSignature(filesList)
+  },
   getBaseline: () => baseline,
   isReady: () => !!editor
 }
@@ -240,8 +455,8 @@ const editorApi = {
 /*
  * Create the editor wrapper for handling changes to file contents.
  *
- * Note: Only the contents of a single file are loaded into the editor. No projects.
- * Note: Only the contents of javascript files are loaded into the editor. No external formats.
+ * Note: A project is a set of files (usually index.js + parts). Only javascript
+ * files are loaded into the editor. No external formats.
  */
 const editorWrapper = (state, callbackToStream) => {
   const el = createWrapper(state, callbackToStream)
@@ -311,21 +526,36 @@ const editorWrapper = (state, callbackToStream) => {
   if (state.design && state.design.filesAndFolders) {
     if (state.design.filesAndFolders.length === 1) {
       const file0 = state.design.filesAndFolders[0]
-      let source = file0.source ? file0.source : ''
-      if (file0.mimetype) {
-        if (file0.mimetype.indexOf('javascript') < 0) source = '// imported from external format'
+      if (file0 && Array.isArray(file0.children)) {
+        // a multi-file design : load the whole file set into the editor
+        const files = entriesToFiles(state.design.filesAndFolders)
+        const sig = filesSignature(files)
+        if (sig !== lastSyncedFilesSig) {
+          editorApi.setFiles(files)
+          editorApi.setBaseline(mainCode())
+          lastSyncedFilesSig = sig
+          lastSyncedMainPath = state.design.mainPath || ''
+          lastSyncedSource = mainCode()
+          if (editor) setTimeout(() => editor.refresh(), 0)
+        }
       } else {
-        source = '// imported from project'
-      }
-      const mainPath = state.design.mainPath || ''
-      const isNewDesign = mainPath !== lastSyncedMainPath
-      const contentChanged = source !== lastSyncedSource
-      if (isNewDesign && contentChanged) {
-        editorApi.setCode(source)
-        editorApi.setBaseline(source)
-        lastSyncedMainPath = mainPath
-        lastSyncedSource = source
-        if (editor) setTimeout(() => editor.refresh(), 0)
+        let source = file0.source ? file0.source : ''
+        if (file0.mimetype) {
+          if (file0.mimetype.indexOf('javascript') < 0) source = '// imported from external format'
+        } else {
+          source = '// imported from project'
+        }
+        const mainPath = state.design.mainPath || ''
+        const isNewDesign = mainPath !== lastSyncedMainPath
+        const contentChanged = source !== lastSyncedSource
+        if (isNewDesign && contentChanged) {
+          editorApi.setFiles([{ path: 'index.js', code: source }])
+          editorApi.setBaseline(source)
+          lastSyncedMainPath = mainPath
+          lastSyncedSource = source
+          lastSyncedFilesSig = ''
+          if (editor) setTimeout(() => editor.refresh(), 0)
+        }
       }
     }
   }

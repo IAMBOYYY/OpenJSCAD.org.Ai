@@ -305,3 +305,98 @@ test.serial('the view can be rotated after a preset view (no sticking)', async (
     JSON.stringify(beforeOrtho.view) !== JSON.stringify(afterOrtho.view)
   t.true(orthoMoved, 'the view is stuck in orthographic')
 })
+
+// ---------- moving the view along X/Y/Z ----------
+
+const movedFrom = (before, after) =>
+  Math.abs(before[0] - after[0]) > 1e-6 ||
+  Math.abs(before[1] - after[1]) > 1e-6 ||
+  Math.abs(before[2] - after[2]) > 1e-6
+
+const settleWithSolids = async () => {
+  const state = makeState()
+  const { cube } = require('@jscad/modeling').primitives
+  state.design.solids = [cube({ size: 10 })]
+  viewer(state, i18nFake)
+  await pumpFrames(2)
+  viewer(state, i18nFake)
+  viewer(state, i18nFake)
+  await pumpFrames(2)
+  return lastCamera()
+}
+
+const settle = async () => {
+  await new Promise((resolve) => setTimeout(resolve, 10))
+  await pumpFrames(3)
+  return lastCamera()
+}
+
+test.serial('right-drag pans the view (moves along X/Y)', async (t) => {
+  const before = await settleWithSolids()
+  const mouse = (type, x, y) => {
+    const evt = new window.MouseEvent(type, {
+      bubbles: true, cancelable: true, clientX: x, clientY: y, button: 2, buttons: 2
+    })
+    Object.defineProperty(evt, 'pageX', { value: x, configurable: true })
+    Object.defineProperty(evt, 'pageY', { value: y, configurable: true })
+    return evt
+  }
+  gestureTarget.dispatchEvent(mouse('mousedown', 400, 300))
+  for (let i = 1; i <= 5; i++) {
+    gestureTarget.dispatchEvent(mouse('mousemove', 400 + i * 20, 300 + i * 12))
+  }
+  gestureTarget.dispatchEvent(mouse('mouseup', 500, 360))
+  const after = await settle()
+  t.truthy(after)
+  t.true(movedFrom(before.target, after.target), 'panning moves the camera target')
+  t.true(allFinite(after.position) && allFinite(after.target))
+})
+
+test.serial('two-finger drag pans the view', async (t) => {
+  const before = await settleWithSolids()
+  const touch = (type, points) => {
+    const evt = new window.Event(type, { bubbles: true, cancelable: true })
+    Object.defineProperty(evt, 'touches', { value: points, configurable: true })
+    Object.defineProperty(evt, 'changedTouches', { value: points, configurable: true })
+    return evt
+  }
+  const at = (cx, cy) => [{ pageX: cx - 50, pageY: cy }, { pageX: cx + 50, pageY: cy }]
+  gestureTarget.dispatchEvent(touch('touchstart', at(150, 150)))
+  gestureTarget.dispatchEvent(touch('touchmove', at(200, 180)))
+  gestureTarget.dispatchEvent(touch('touchmove', at(260, 220)))
+  gestureTarget.dispatchEvent(touch('touchend', []))
+  const after = await settle()
+  t.truthy(after)
+  t.true(movedFrom(before.target, after.target), 'two-finger drag moves the camera target')
+  t.true(allFinite(after.position) && allFinite(after.target))
+})
+
+test.serial('the arrow keys move the view, + zooms, 0 fits', async (t) => {
+  const before = await settleWithSolids()
+  const key = (value) => {
+    window.dispatchEvent(new window.KeyboardEvent('keydown', { key: value, bubbles: true, cancelable: true }))
+  }
+  key('ArrowRight')
+  let after = await settle()
+  t.true(movedFrom(before.target, after.target), 'ArrowRight pans')
+
+  const beforeZoom = lastCamera()
+  key('+')
+  after = await settle()
+  const dist = (cam) => Math.hypot(cam.position[0] - cam.target[0], cam.position[1] - cam.target[1], cam.position[2] - cam.target[2])
+  t.true(dist(after) < dist(beforeZoom), '+ zooms in (along Z)')
+
+  key('0')
+  after = await settle()
+  t.true(allFinite(after.position) && allFinite(after.target), 'fit keeps a finite camera')
+})
+
+test.serial('arrow keys typed in an input do not move the view', async (t) => {
+  const before = await settleWithSolids()
+  const input = document.createElement('input')
+  document.body.appendChild(input)
+  input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }))
+  const after = await settle()
+  document.body.removeChild(input)
+  t.false(movedFrom(before.target, after.target), 'typing in a field must not pan')
+})

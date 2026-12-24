@@ -1,5 +1,6 @@
 const WebWorkify = require('webworkify')
 const { evaluation } = require('@jscad/core')
+const { filesToEntries, normalizeFiles } = require('./files')
 
 /*
  * The safe apply loop : the code of the model is evaluated in a separate
@@ -18,15 +19,19 @@ const makeFileTree = (code) => ([{
 }])
 
 /*
- * Evaluate a script in a separate worker.
- * @param {String} code the script
+ * Evaluate a script, or a set of files, in a separate worker.
+ * @param {String|Array} input the script, or files [{ path, code }]
  * @param {Object} options { timeout, quality }
  * @returns {Promise} resolves with the solids, rejects with the error
  */
-const dryRun = (code, options) => {
+const dryRun = (input, options) => {
   const opts = options || {}
   const timeout = opts.timeout || DEFAULT_TIMEOUT
   const quality = opts.quality === undefined ? DEFAULT_QUALITY : opts.quality
+  const isFiles = Array.isArray(input)
+  const files = isFiles ? normalizeFiles(input) : null
+  const mainPath = isFiles ? `/${filesToEntries(files)[0].name}/index.js` : '/changes.js'
+  const filesAndFolders = isFiles ? filesToEntries(files) : makeFileTree(input)
 
   return new Promise((resolve, reject) => {
     let worker
@@ -77,8 +82,8 @@ const dryRun = (code, options) => {
 
     worker.postMessage({
       cmd: 'generate',
-      mainPath: '/changes.js',
-      filesAndFolders: makeFileTree(code),
+      mainPath,
+      filesAndFolders,
       parameterValues: { _quality: quality }
     })
   })
@@ -126,4 +131,42 @@ const prepareApply = async (options) => {
   }
 }
 
-module.exports = { dryRun, prepareApply, DEFAULT_TIMEOUT, DEFAULT_QUALITY }
+/*
+ * Prepare the application of a set of files (multi-file design).
+ * Same contract as prepareApply, with files instead of one script :
+ * fix receives the files and the error, and returns fixed files.
+ *
+ * Returns { ok, files, error, attempts }
+ */
+const prepareApplyFiles = async (options) => {
+  const opts = options || {}
+  let files = normalizeFiles(opts.files || [])
+  let attempts = 0
+  const maxRetries = opts.autoFix ? 2 : 0
+  const timeout = opts.timeout || 20000
+
+  for (;;) {
+    attempts++
+    try {
+      await dryRun(files, { timeout, quality: opts.quality })
+      return { ok: true, files, error: undefined, attempts }
+    } catch (error) {
+      if (attempts > maxRetries || typeof opts.fix !== 'function' || !files.length) {
+        return { ok: false, files, error: error.message, attempts }
+      }
+      let fixed
+      try {
+        fixed = await opts.fix(files, error.message)
+      } catch (fixError) {
+        return { ok: false, files, error: fixError.message, attempts }
+      }
+      const next = normalizeFiles(Array.isArray(fixed) ? fixed : [])
+      if (!next.length || JSON.stringify(next) === JSON.stringify(files)) {
+        return { ok: false, files, error: error.message, attempts }
+      }
+      files = next
+    }
+  }
+}
+
+module.exports = { dryRun, prepareApply, prepareApplyFiles, DEFAULT_TIMEOUT, DEFAULT_QUALITY }

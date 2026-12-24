@@ -1,6 +1,14 @@
 const { merge, empty } = require('most')
 const { pointsOf, touchCount, isPoint } = require('./utils')
 
+/* the CustomEvent of the window we dispatch on (a global from another
+ * realm, e.g. Node in tests, is rejected by the window) */
+const windowCustomEvent = () => {
+  if (typeof window !== 'undefined' && typeof window.CustomEvent === 'function') return window.CustomEvent
+  if (typeof CustomEvent !== 'undefined') return CustomEvent
+  return undefined
+}
+
 /* two fingers with usable coordinates are required */
 const arePoints = (points) => points.length >= 2 && isPoint(points[0]) && isPoint(points[1])
 
@@ -29,8 +37,9 @@ const pinchZooms = ({ touchStarts$, touchMoves$, touchEnds$ }, settings) => {
         .filter((t) => arePoints(pointsOf(t)))
         .tap((e) => {
           // console.log("pinch started");
-          if (typeof CustomEvent !== 'undefined') {
-            const pinchStarted = new CustomEvent('pinchStarted', {
+          const StartedEvent = windowCustomEvent()
+          if (StartedEvent) {
+            const pinchStarted = new StartedEvent('pinchStarted', {
               detail: true
             })
 
@@ -65,14 +74,46 @@ const pinchZooms = ({ touchStarts$, touchMoves$, touchEnds$ }, settings) => {
         }) */
         .takeUntil(touchEnds$.tap((e) => {
           // console.log("pinch ended");
-          if (typeof CustomEvent !== 'undefined') {
-            const pinchEnded = new CustomEvent('pinchEnded', {
+          const EndedEvent = windowCustomEvent()
+          if (EndedEvent) {
+            const pinchEnded = new EndedEvent('pinchEnded', {
               detail: true
             })
 
             window.dispatchEvent(pinchEnded)
           }
         }))
+    })
+}
+
+/*
+ * Two fingers dragging together : pan (move the view along X and Y).
+ * The midpoint of the two fingers is tracked, with the same delta
+ * convention as the one-finger drags (x = previous - current).
+ * Pinching at the same time still zooms (pinchZooms above).
+ */
+const twoFingerPans = ({ touchStarts$, touchMoves$, touchEnds$ }, settings) => {
+  const { pixelRatio } = settings
+  return touchStarts$
+    .filter((t) => touchCount(t) === 2)
+    .flatMap((ts) => {
+      const startPoints = pointsOf(ts)
+      if (!arePoints(startPoints)) return empty()
+      let prevX = ((startPoints[0].pageX + startPoints[1].pageX) / 2) * pixelRatio
+      let prevY = ((startPoints[0].pageY + startPoints[1].pageY) / 2) * pixelRatio
+      return touchMoves$
+        .filter((t) => touchCount(t) === 2)
+        .filter((t) => arePoints(pointsOf(t)))
+        .map((e) => {
+          const points = pointsOf(e)
+          const curX = ((points[0].pageX + points[1].pageX) / 2) * pixelRatio
+          const curY = ((points[0].pageY + points[1].pageY) / 2) * pixelRatio
+          const delta = { x: prevX - curX, y: curY - prevY }
+          prevX = curX
+          prevY = curY
+          return { delta, type: 'touch', fingers: 2 }
+        })
+        .takeUntil(touchEnds$)
     })
 }
 
@@ -85,4 +126,4 @@ const zooms = ({ touchStarts$, touchMoves$, touchEnds$, wheel$ }, settings) => {
   return zooms$
 }
 
-module.exports = { pinchZooms, zooms }
+module.exports = { pinchZooms, twoFingerPans, zooms }

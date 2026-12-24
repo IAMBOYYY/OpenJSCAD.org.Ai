@@ -2,11 +2,14 @@
  * Project storage.
  *
  * IndexedDB is used when available, local storage is the fallback.
- * A project is: { id, name, code, paramValues, createdAt, updatedAt, versions[] }
- * A version is: { id, label, code, createdAt }
+ * A project is: { id, name, code, files?, paramValues, createdAt, updatedAt, versions[] }
+ * `code` is the main script (kept for compatibility), `files` the
+ * optional multi-file set [{ path, code }] of a folder project.
+ * A version is: { id, label, code, files?, createdAt }
  */
 
 const idb = require('./idb')
+const { pickMainFile } = require('../ai/files')
 
 const DB_NAME = 'jscad-studio'
 const DB_VERSION = 1
@@ -28,24 +31,41 @@ const now = () => new Date().toISOString()
 
 const makeId = (prefix) => `${prefix}-${Date.now()}-${Math.floor(Math.random() * 100000)}`
 
-const makeVersion = (label, code) => ({
-  id: makeId('version'),
-  label: label || 'manual save',
-  code: code || '',
-  createdAt: now()
-})
+const copyFiles = (files) => (Array.isArray(files) && files.length
+  ? files.map((file) => ({ path: file.path, code: file.code || '' }))
+  : undefined)
+
+const mainCodeOfFiles = (files) => {
+  const main = pickMainFile(Array.isArray(files) ? files : [])
+  return main ? main.code : ''
+}
+
+const makeVersion = (label, code, files) => {
+  const version = {
+    id: makeId('version'),
+    label: label || 'manual save',
+    code: code || mainCodeOfFiles(files),
+    createdAt: now()
+  }
+  const copied = copyFiles(files)
+  if (copied) version.files = copied
+  return version
+}
 
 const makeProject = (data) => {
   const source = data || {}
-  return {
+  const files = copyFiles(source.files)
+  const project = {
     id: source.id || makeId('project'),
     name: source.name || 'Untitled',
-    code: source.code || '',
+    code: source.code || mainCodeOfFiles(files),
     paramValues: source.paramValues || {},
     createdAt: source.createdAt || now(),
     updatedAt: now(),
     versions: source.versions || []
   }
+  if (files) project.files = files
+  return project
 }
 
 /* --- local storage fallback --- */
@@ -199,6 +219,7 @@ const duplicateProject = async (id) => {
   const copy = makeProject({
     name: `${project.name} (copy)`,
     code: project.code,
+    files: copyFiles(project.files),
     paramValues: project.paramValues
   })
   await saveProject(copy)
@@ -207,10 +228,10 @@ const duplicateProject = async (id) => {
 
 /* --- versions --- */
 
-const pushVersion = async (id, label, code) => {
+const pushVersion = async (id, label, code, files) => {
   const project = await getProject(id)
   if (!project) return undefined
-  const versions = (project.versions || []).concat([makeVersion(label, code)])
+  const versions = (project.versions || []).concat([makeVersion(label, code, files)])
   const capped = versions.slice(Math.max(0, versions.length - MAX_VERSIONS))
   return saveProject(Object.assign({}, project, { versions: capped }))
 }
@@ -225,7 +246,11 @@ const restoreVersion = async (id, versionId) => {
   if (!project) return undefined
   const version = (project.versions || []).find((item) => item.id === versionId)
   if (!version) return undefined
-  return saveProject(Object.assign({}, project, { code: version.code }))
+  const restored = Object.assign({}, project, { code: version.code })
+  const files = copyFiles(version.files)
+  if (files) restored.files = files
+  else delete restored.files
+  return saveProject(restored)
 }
 
 /* --- parameter presets --- */

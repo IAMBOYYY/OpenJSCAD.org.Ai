@@ -1415,6 +1415,60 @@ section#params select {
   color: #b3261e;
 }
 
+/* the file bar of a multi-file project : open, create, delete files */
+.editorFileBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  border-bottom: 1px solid #e0e0e0;
+  background-color: #fafafa;
+}
+
+.editorFileSelect {
+  flex: 1 1 140px;
+  min-width: 0;
+  min-height: 32px;
+  border: 1px solid #cfcfcf;
+  border-radius: 14px;
+  background-color: #ffffff;
+  font-size: 13px;
+  padding: 2px 8px;
+}
+
+.editorFileBar .editorToolbarDanger {
+  margin-left: 0;
+}
+
+.editorToolbarButton:disabled {
+  opacity: 0.45;
+}
+
+/* the inline row which names a new file or folder */
+.editorFileNameRow {
+  display: flex;
+  gap: 6px;
+  padding: 4px 6px;
+  border-bottom: 1px solid #e0e0e0;
+  background-color: #fafafa;
+}
+
+.editorFileNameRow[hidden] {
+  display: none;
+}
+
+.editorFileNameInput {
+  flex: 1 1 140px;
+  min-width: 0;
+  min-height: 32px;
+  border: 1px solid #cfcfcf;
+  border-radius: 14px;
+  padding: 2px 10px;
+  font-size: 13px;
+  background-color: #ffffff;
+}
+
 /* the message shown when the editor cannot be started */
 .editorError {
   margin: 8px;

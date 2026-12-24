@@ -1,6 +1,6 @@
 const test = require('ava')
 
-const { findCodeBlocks, lastCodeBlock, scriptBlocks, extractLastCode } = require('./codeBlock')
+const { findCodeBlocks, lastCodeBlock, scriptBlocks, extractLastCode, extractCodeFiles } = require('./codeBlock')
 
 test('a code block is found', (t) => {
   const blocks = findCodeBlocks('here it is:\n```js\nconst a = 1\n```\nthanks')
@@ -60,4 +60,33 @@ test('a script without any fence is extracted from its first line', (t) => {
 test('a text without code has nothing to extract', (t) => {
   t.is(extractLastCode('just an explanation'), undefined)
   t.is(extractLastCode(''), undefined)
+})
+
+test('a multi-file answer is split by its // file: markers', (t) => {
+  const files = extractCodeFiles('```js\n// file: index.js\nconst main = () => []\nmodule.exports = { main }\n```\n```js\n// file: parts/wheel.js\nmodule.exports = () => 1\n```')
+  t.deepEqual(files.map((file) => file.path), ['index.js', 'parts/wheel.js'])
+  t.is(files[0].code.indexOf('// file:'), -1)
+  t.true(files[1].code.indexOf('module.exports') > -1)
+})
+
+test('unmarked blocks are guessed : the main export becomes index.js', (t) => {
+  const files = extractCodeFiles('```js\nconst wheel = () => 1\nmodule.exports = wheel\n```\n```js\nconst main = () => []\nmodule.exports = { main }\n```')
+  t.is(files.length, 2)
+  t.is(files[1].path, 'index.js')
+  t.is(files[0].path, 'part1.js')
+})
+
+test('a single unmarked block is the classic one-file answer', (t) => {
+  const files = extractCodeFiles('```js\nconst a = 1\nmodule.exports = a\n```')
+  t.deepEqual(files.map((file) => file.path), ['index.js'])
+})
+
+test('a cut multi-file answer keeps its unclosed last file', (t) => {
+  const files = extractCodeFiles('```js\n// file: index.js\nconst main = () => []\nmodule.exports = { main }\n```\n```js\n// file: parts/wheel.js\nmodule.exports = () =>')
+  t.deepEqual(files.map((file) => file.path), ['index.js', 'parts/wheel.js'])
+})
+
+test('a text without code has no files', (t) => {
+  t.deepEqual(extractCodeFiles('just an explanation'), [])
+  t.deepEqual(extractCodeFiles(''), [])
 })
